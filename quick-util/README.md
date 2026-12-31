@@ -29,10 +29,10 @@ let stamp = time::now();
 
 Every module is a re-export of the matching crate, so the full API lives in that crate's index file:
 
-- [str](../str/index.md)
-- [encode](../encode/index.md)
-- [path](../path/index.md)
-- [time](../time/index.md)
+- [quick-util-str](../quick-util-str/index.md)
+- [quick-util-encode](../quick-util-encode/index.md)
+- [quick-util-path](../quick-util-path/index.md)
+- [quick-util-time](../quick-util-time/index.md)
 
 Depend on an individual crate (`quick-util-str`, `quick-util-encode`, …) when only one utility is needed.
 
