@@ -1,0 +1,46 @@
+//! The `MySql` driver handle registered with `quick-db-api`.
+
+use quick_db_api::{BoxFuture, Dialect, Driver, Error, PoolBackend};
+
+use crate::backend::{SqlxPool, connect_pool};
+use crate::config::Config;
+
+/// MySQL driver handle returned by [`init`](crate::init) and
+/// [`global`](crate::global).
+///
+/// It owns the parsed `[mysql]` configuration and implements
+/// [`quick_db_api::Driver`], so `quick_db_api::Pool::connect("mysql", name)`
+/// opens a pool using the data source resolved from that configuration.
+#[derive(Debug)]
+pub struct MySql {
+    config: Config,
+}
+
+impl MySql {
+    pub(crate) fn new(config: Config) -> Self {
+        Self { config }
+    }
+
+    /// SQL dialect of the driver, [`Dialect::MySql`].
+    pub fn dialect(&self) -> Dialect {
+        Dialect::MySql
+    }
+}
+
+impl Driver for MySql {
+    fn name(&self) -> &'static str {
+        "mysql"
+    }
+
+    fn dialect(&self) -> Dialect {
+        Dialect::MySql
+    }
+
+    fn connect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Box<dyn PoolBackend>, Error>> {
+        Box::pin(async move {
+            let source = self.config.source(name).map_err(Error::backend)?;
+            let pool = connect_pool(source, name).await?;
+            Ok(Box::new(SqlxPool::new(pool)) as Box<dyn PoolBackend>)
+        })
+    }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "example"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+quick-base-env = { path = "../quick-base-env" }
+quick-base-tracing = { path = "../quick-base-tracing" }
+quick-db-api = { path = "../quick-db-api" }
+quick-db-mysql = { path = "../quick-db-mysql" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"

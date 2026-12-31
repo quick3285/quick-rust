@@ -1,8 +1,0 @@
-[package]
-name = "example-env"
-version.workspace = true
-edition.workspace = true
-publish = false
-
-[dependencies]
-quick-env = { path = "../quick-env" }
