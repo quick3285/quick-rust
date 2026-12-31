@@ -1,0 +1,7 @@
+[package]
+name = "quick-env"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+toml = "1.2.3"

@@ -1,0 +1,10 @@
+[package]
+name = "quick-util"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+quick-util-encode = { path = "../quick-util-encode", version = "0.1.0" }
+quick-util-path = { path = "../quick-util-path", version = "0.1.0" }
+quick-util-str = { path = "../quick-util-str", version = "0.1.0" }
+quick-util-time = { path = "../quick-util-time", version = "0.1.0" }

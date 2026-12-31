@@ -1,0 +1,7 @@
+[package]
+name = "quick-util-str"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+unicode-width = "0.2.3"

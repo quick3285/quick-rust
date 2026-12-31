@@ -1,0 +1,6 @@
+[package]
+name = "quick-util-path"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

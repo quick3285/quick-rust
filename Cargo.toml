@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = [
+  "quick-env",
+  "quick-tracing",
+  "quick-util",
+  "quick-util-encode",
+  "quick-util-path",
+  "quick-util-str",
+  "quick-util-time",
+  "example-env",
+]
+# Members are added as crates are created: each crate lives at the repository root
+# in a directory named exactly like its Cargo package name.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
