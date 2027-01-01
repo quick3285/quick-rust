@@ -1,6 +1,6 @@
 //! Runnable example: environment configuration, tracing, and MySQL access.
 //!
-//! `quick_base_env::init()` installs the process-wide configuration,
+//! `quick_base_env::init(None)` installs the process-wide configuration,
 //! `quick_base_tracing::init()` installs the global subscriber from the optional
 //! `[tracing]` section (every field has a default, so the section may be
 //! omitted), and `quick_db_mysql::init()` validates `[mysql]` and registers the
@@ -57,7 +57,10 @@ struct UserFilter {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    quick_base_env::init()?;
+    // `None` passes no fallback key: `[env].key`/`[env].keyFile` (or the
+    // built-in default key) decrypt `@enc(...)` values. Pass `Some("key")`
+    // instead to supply a fallback key; configuration keys take priority.
+    quick_base_env::init(None)?;
     quick_base_tracing::init()?;
 
     quick_db_mysql::init()?;

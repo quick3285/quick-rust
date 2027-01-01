@@ -50,7 +50,7 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 
 ## Driver startup and registration
 
-- `quick_db_mysql::init() -> Result<&'static MySql, MysqlError>`: requires `quick_base_env::init()` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<MySql>`, and registers it with `quick_db_api::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `MysqlError::Register`.
+- `quick_db_mysql::init() -> Result<&'static MySql, MysqlError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<MySql>`, and registers it with `quick_db_api::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `MysqlError::Register`.
 - `quick_db_mysql::global() -> &'static MySql`: returns the installed handle; panics with a hint when `init()` was not called (R-030 pattern).
 - `quick_db_api::Pool::connect()` (when `"mysql"` is the default driver) / `Pool::connect_driver("mysql")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("mysql", Some(scope))` → `MySql::connect(scope)` → resolve scope → `MySqlPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 

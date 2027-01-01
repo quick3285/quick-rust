@@ -18,7 +18,7 @@ Dependencies: `tracing` 0.1, `tracing-subscriber` 0.3 (`fmt`, `env-filter`), `ch
 
 ## Configuration model
 
-Read through `quick_base_env::global()`, so `quick_base_env::init()` must run before `quick_base_tracing::init()`. `[tracing]` is optional; every field has a default.
+Read through `quick_base_env::global()`, so `quick_base_env::init(None)` must run before `quick_base_tracing::init()`. `[tracing]` is optional; every field has a default.
 
 - Configuration template: [`env.template.toml`](env.template.toml) at the crate root lists every `[tracing]`, `[tracing.console]`, and `[tracing.file]` field with commented demo values. It is reference only and never loaded at runtime; copy it into an application's `env.toml`.
 

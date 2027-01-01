@@ -25,7 +25,7 @@ pub struct Tracing {
 
 /// Loads `[tracing]` from the process-wide environment and installs the global subscriber.
 ///
-/// Call `quick_base_env::init()` before calling this function. The first call applies
+/// Call `quick_base_env::init(None)` before calling this function. The first call applies
 /// all `[tracing]` defaults when the section is missing; later calls return the
 /// installed handle without installing another subscriber.
 pub fn init() -> Result<&'static Tracing, TracingError> {

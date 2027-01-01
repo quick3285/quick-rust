@@ -22,6 +22,7 @@ pub struct EnvironmentBuilder {
     path: Option<PathBuf>,
     args: Option<Vec<String>>,
     os_env: Option<HashMap<String, String>>,
+    key: Option<String>,
 }
 
 impl EnvironmentBuilder {
@@ -31,12 +32,25 @@ impl EnvironmentBuilder {
             path: None,
             args: None,
             os_env: None,
+            key: None,
         }
     }
 
     /// Directory that contains the main `env.toml`; defaults to the executable directory.
     pub fn path(mut self, path: impl Into<PathBuf>) -> Self {
         self.path = Some(path.into());
+        self
+    }
+
+    /// Fallback decryption key text applied only when the configuration does
+    /// not set `[env].keyFile` or `[env].key`.
+    ///
+    /// Accepts the same key formats as `[env].key`: a full 32-byte AES key
+    /// (hex or Base64), a short AES key text of at most 32 bytes (padded with
+    /// spaces), or an RSA private key PEM. When unset, the built-in default
+    /// short key is used.
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
         self
     }
 
@@ -78,7 +92,7 @@ impl EnvironmentBuilder {
             Some(vars) => vars,
             None => process_os_env(),
         };
-        load(self.path, args, os_env)
+        load(self.path, args, os_env, self.key.as_deref())
     }
 }
 
@@ -106,6 +120,7 @@ fn load(
     default_dir: Option<PathBuf>,
     args: Vec<String>,
     os_env: HashMap<String, String>,
+    init_key: Option<&str>,
 ) -> Result<Environment, EnvError> {
     let cli = cli::parse(args)?;
     let base_dir = match cli.path.clone().or(default_dir) {
@@ -166,7 +181,7 @@ fn load(
         merged.insert(ENV_SECTION.to_string(), Value::Table(merged_env.clone()));
     }
 
-    crypto::decrypt_encrypted_values(&mut merged, &base_dir)?;
+    crypto::decrypt_encrypted_values(&mut merged, &base_dir, init_key)?;
     let resolved_env = env_section(&merged, &main_path)?;
     let mut resolver = Resolver::new(&resolved_env, &os_env);
     for (_, value) in merged.iter_mut() {
@@ -509,6 +524,17 @@ mod test {
                     .map(|(key, value)| (key.to_string(), value.to_string())),
             )
             .load()
+    }
+
+    fn load_with_init_key(dir: &TempDir, init_key: Option<&str>) -> Result<Environment, EnvError> {
+        let mut builder = EnvironmentBuilder::new()
+            .path(dir.path())
+            .args(Vec::<String>::new())
+            .os_env(Vec::<(String, String)>::new());
+        if let Some(key) = init_key {
+            builder = builder.key(key);
+        }
+        builder.load()
     }
 
     fn aes_gcm_payload(key: &str, plaintext: &str) -> Result<String, String> {
@@ -943,6 +969,94 @@ url = "mysql://user:${{env.password}}@db/app"
             Err(EnvError::InvalidKey { .. }) => {}
             other => return Err(format!("expected InvalidKey, got {other:?}")),
         }
+        Ok(())
+    }
+
+    #[test]
+    fn uses_init_key_when_config_has_no_key() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "from-init")?;
+        dir.write("env.toml", &format!("[db]\npassword = \"{cipher}\"\n"))?;
+        let env = load_with_init_key(&dir, Some(TEST_KEY)).map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "from-init")?;
+
+        let short_payload = aes_gcm_payload_bytes(&short_key_bytes("abc"), "short-init")?;
+        dir.write(
+            "env.toml",
+            &format!("[db]\npassword = \"@enc({short_payload})\"\n"),
+        )?;
+        let env = load_with_init_key(&dir, Some("abc")).map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "short-init")?;
+        Ok(())
+    }
+
+    #[test]
+    fn config_key_overrides_init_key() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "from-config")?;
+        let wrong_key = "ff".repeat(32);
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        let env = load_with_init_key(&dir, Some(wrong_key.as_str()))
+            .map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "from-config")?;
+
+        dir.write("env.key", TEST_KEY)?;
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkeyFile = \"env.key\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        let env = load_with_init_key(&dir, Some(wrong_key.as_str()))
+            .map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "from-config")?;
+        Ok(())
+    }
+
+    #[test]
+    fn field_key_overrides_init_key() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let payload = aes_gcm_payload(TEST_KEY, "field-init")?;
+        let field = format!("@enc({payload}, aes-gcm:{TEST_KEY})");
+        dir.write("env.toml", &format!("[db]\npassword = \"{field}\"\n"))?;
+        let wrong_key = "ff".repeat(32);
+        let env = load_with_init_key(&dir, Some(wrong_key.as_str()))
+            .map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "field-init")?;
+        Ok(())
+    }
+
+    #[test]
+    fn reports_invalid_init_key() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "secret")?;
+        dir.write("env.toml", &format!("[db]\npassword = \"{cipher}\"\n"))?;
+
+        let too_long = "k".repeat(33);
+        match load_with_init_key(&dir, Some(too_long.as_str())) {
+            Err(EnvError::InvalidKey { message }) => {
+                if !message.contains("init key") {
+                    return Err(format!("expected init key context, got: {message}"));
+                }
+            }
+            other => return Err(format!("expected InvalidKey, got {other:?}")),
+        }
+        match load_with_init_key(&dir, Some("")) {
+            Err(EnvError::InvalidKey { .. }) => {}
+            other => return Err(format!("expected InvalidKey, got {other:?}")),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn lazily_ignores_init_key_without_encrypted_values() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        dir.write("env.toml", "[db]\npassword = \"plain\"\n")?;
+        let too_long = "k".repeat(33);
+        let env =
+            load_with_init_key(&dir, Some(too_long.as_str())).map_err(|error| error.to_string())?;
+        ensure_eq(ok(env.get_string("db.password"))?, "plain")?;
         Ok(())
     }
 

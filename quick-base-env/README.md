@@ -83,17 +83,17 @@ dsn = "mysql://app:${env.password}@db.local/app"
 
 Key rules:
 
-- Default key resolution: `[env].keyFile` (higher priority) → `[env].key` → built-in short key `quickkey1234567` (padded with spaces to 32 bytes). The `key` part of `@enc(ciphertext, type:key)` overrides the default key for that value.
+- Default key resolution (highest first): `[env].keyFile` → `[env].key` → the fallback key passed at initialization (`init(Some(key))` or `EnvironmentBuilder::key(key)`; `None` means no fallback) → built-in short key `quickkey1234567` (padded with spaces to 32 bytes). Configuration keys always take precedence over the init key. The `key` part of `@enc(ciphertext, type:key)` overrides all of them for that value.
 - `[env].key` is inline key material; `[env].keyFile` is a path relative to the configuration directory (or absolute). Both are reserved fields and are never decrypted.
 - AES key formats: a full 32-byte key as 64 hex characters, Base64 text, or 32 raw bytes in a key file; or a short key text of at most 32 bytes. **A 32-byte key is recommended** for real secrets; the full 32-byte form is kept compatible with standard AES-256 keys, while short keys are a convenience mainly useful for obfuscation. A short key is trimmed of surrounding whitespace and padded at the end with ASCII spaces (`0x20`) to 32 bytes, e.g. `"abc"` becomes `abc` + 29 spaces. Both `aes-gcm` and `aes-cbc` use the same 32-byte padding rule (a different type needs no different key format). Keys longer than 32 bytes are rejected.
 - `rsa` always requires an RSA private key in PEM (PKCS#8 or PKCS#1); short keys cannot be padded into an RSA key.
-- The built-in default key (`quickkey1234567` padded with spaces) is public and shipped in source: it provides only obfuscation. Configure `keyFile` or `key` for production secrets.
+- The built-in default key (`quickkey1234567` padded with spaces) is public and shipped in source: it provides only obfuscation. Configure `keyFile` or `key`, or pass a fallback key to `init(Some(key))`, for production secrets.
 
 Decryption rules:
 
 - Encrypted values are decrypted after merging and `--env:` overrides, and **before** `${...}` substitution. An encrypted `[env]` variable can therefore be referenced as `${env.password}`; the decrypted text then participates in placeholder substitution like any other value and is not decrypted a second time.
 - Only whole string values starting with `@enc` are decrypted, recursively in tables and arrays. `[env].files`, `[env].key`, and `[env].keyFile` are not decrypted.
-- Key configuration is only read when at least one `@enc(...)` value exists; otherwise broken `key`/`keyFile` settings are ignored.
+- Key configuration is only read when at least one `@enc(...)` value exists; otherwise broken `key`/`keyFile` settings and an invalid init key are ignored.
 - Failure modes: unusable/mismatched key (`InvalidKey`), malformed value or unknown scheme (`InvalidEncryptedValue`), authentication or decoding failure such as a wrong key (`DecryptionFailed`), missing key file (`FileNotFound`). Error messages name the key path and never include key material.
 - Decrypted plaintext is held in memory in the loaded configuration; reading it through `get`/`get_string` returns the plaintext.
 
@@ -106,18 +106,18 @@ quick-base-env = { path = "quick-base-env" }
 
 ### Global access
 
-Install the configuration once at the start of `main` with `init()`, then read it anywhere through `global()`, which returns `&'static Environment` directly:
+Install the configuration once at the start of `main` with `init(None)` (or `init(Some(key))` to pass a fallback decryption key), then read it anywhere through `global()`, which returns `&'static Environment` directly:
 
 ```rust
 fn main() -> Result<(), quick_base_env::EnvError> {
-    quick_base_env::init()?; // load env.toml and install the global configuration
+    quick_base_env::init(None)?; // load env.toml and install the global configuration
     let env = quick_base_env::global();
     println!("{}", env.get_string("server.host")?);
     Ok(())
 }
 ```
 
-`init()` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the installed configuration without reloading. A failed load is not cached. `init_with(environment)` installs an already loaded configuration and returns `EnvError::GlobalAlreadyInitialized` if the slot is already taken. Calling `global()` before any configuration is installed panics with a hint to call `quick_base_env::init()`; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
+`init(key)` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the installed configuration without reloading. A failed load is not cached. The `key: Option<&str>` argument is an optional fallback decryption key used only when the configuration does not set `[env].keyFile` or `[env].key` (configuration keys take priority); `None` falls back to the built-in default key. `init_with(environment)` installs an already loaded configuration and returns `EnvError::GlobalAlreadyInitialized` if the slot is already taken. Calling `global()` before any configuration is installed panics with a hint to call `quick_base_env::init(None)`; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
 
 ### Explicit loading
 
@@ -147,6 +147,7 @@ let env = quick_base_env::Environment::builder()
     .path("tests/fixtures")
     .args(["--env:name=prod", "--env:files=common.toml,prod.toml"])
     .os_env([("HOST", "10.0.0.5")])
+    .key("fallback-key") // optional; [env].keyFile/[env].key take priority
     .load()?;
 ```
 

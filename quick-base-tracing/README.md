@@ -20,14 +20,14 @@ tracing = "0.1"
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    quick_base_env::init()?;
+    quick_base_env::init(None)?;
     quick_base_tracing::init()?;
     tracing::info!("server started");
     Ok(())
 }
 ```
 
-`quick_base_env::init()` must run before `quick_base_tracing::init()` because `[tracing]` is read through `quick_base_env::global()`.
+`quick_base_env::init(None)` must run before `quick_base_tracing::init()` because `[tracing]` is read through `quick_base_env::global()`.
 
 ## Configuration
 

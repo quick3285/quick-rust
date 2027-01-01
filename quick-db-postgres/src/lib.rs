@@ -6,7 +6,7 @@
 //!
 //! ```no_run
 //! async fn run() -> Result<(), Box<dyn std::error::Error>> {
-//!     quick_base_env::init()?;
+//!     quick_base_env::init(None)?;
 //!     quick_db_postgres::init()?;
 //!
 //!     let pool = quick_db_api::Pool::connect().await?;

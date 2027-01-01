@@ -13,7 +13,7 @@ static INIT_LOCK: Mutex<()> = Mutex::new(());
 
 /// Parses `[mysql]` from the process-wide environment and registers the driver.
 ///
-/// Call `quick_base_env::init()` before calling this function. The first call
+/// Call `quick_base_env::init(None)` before calling this function. The first call
 /// validates the `[mysql]` configuration, installs the driver handle, and
 /// registers it with `quick-db-api` under the name `"mysql"`; later calls
 /// return the installed handle without parsing or registering again.

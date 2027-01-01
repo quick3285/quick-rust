@@ -53,7 +53,7 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 
 ## Driver startup and registration
 
-- `quick_db_postgres::init() -> Result<&'static Postgres, PostgresError>`: requires `quick_base_env::init()` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<Postgres>`, and registers it with `quick_db_api::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
+- `quick_db_postgres::init() -> Result<&'static Postgres, PostgresError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<Postgres>`, and registers it with `quick_db_api::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
 - `quick_db_postgres::global() -> &'static Postgres`: returns the installed handle; panics with a hint when `init()` was not called (R-030 pattern).
 - `quick_db_api::Pool::connect()` (when `"postgres"` is the default driver) / `Pool::connect_driver("postgres")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("postgres", Some(scope))` → `Postgres::connect(scope)` → resolve scope → `PgPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 

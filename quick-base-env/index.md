@@ -14,7 +14,7 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-util-encode` (Ba
 | `src/loader.rs` | `EnvironmentBuilder`, file discovery, merging, CLI variable application, decryption invocation, type coercion |
 | `src/cli.rs` | `--env:<key>=<value>` and `--env:path=<dir>` argument parsing |
 | `src/placeholder.rs` | `${...}` substitution engine (nesting, defaults, cycles, context variables) |
-| `src/crypto.rs` | `@enc(...)` value parsing/decryption, key configuration (`[env].key`, `[env].keyFile`), AES-256 / RSA key parsing |
+| `src/crypto.rs` | `@enc(...)` value parsing/decryption, key resolution (`[env].keyFile`, `[env].key`, init fallback key), AES-256 / RSA key parsing |
 | `src/error.rs` | `EnvError` definition |
 | `src/test_support.rs` | Test helpers only (`cfg(test)`) |
 
@@ -26,7 +26,7 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-util-encode` (Ba
 - Load order: main file → imported files in listed order (deduplicated by canonical path) → CLI variables. Later files override earlier fields; tables merge field by field; arrays are replaced wholesale (`files` lists merge and deduplicate).
 - Placeholders are substituted once after merging and decryption: `${NAME}` reads the process environment, `${env.KEY}` reads an `[env]` variable, `${KEY:default}` falls back to `default` (may contain colons and nested placeholders), nested names such as `${${which}:111}` are supported, `$${` escapes a literal `${`. Substituted values are not rescanned.
 - Encrypted values: any whole string starting with `@enc` (surrounding whitespace ignored) is decrypted after merging/CLI overrides and before placeholder substitution, recursively in tables and arrays (`[env].files`, `[env].key`, `[env].keyFile` are skipped). Forms (whitespace around arguments ignored): `@enc(ciphertext)` = default scheme `aes-gcm` + default key; `@enc(ciphertext, type)` = explicit type `aes-gcm`/`aes-cbc`/`rsa` (RSA-OAEP-SHA256) + default key; `@enc(ciphertext, type:key)` = per-field key overriding the default key (empty type such as `@enc(ciphertext, :key)` uses the default scheme). Ciphertext is Base64 matching `enctool` output.
-- Default key priority: `[env].keyFile` (path relative to config directory or absolute) > `[env].key` (inline) > built-in short key `quickkey1234567` padded with spaces to 32 bytes. AES keys accept a full 32-byte key as 64 hex chars or Base64 (key files may also hold 32 raw bytes), or short text of at most 32 bytes trimmed and padded at the end with ASCII spaces (`0x20`) to 32 bytes; both `aes-gcm` and `aes-cbc` share this rule. A full 32-byte key is recommended for real secrets; the 32-byte form stays compatible with standard AES-256 keys, while short keys serve as an obfuscation/convenience fallback. Keys over 32 bytes are rejected. `rsa` requires a PKCS#8/PKCS#1 private key PEM (short keys are not padded into RSA keys). Key configuration is read only when at least one `@enc` value exists.
+- Default key priority (highest first): per-field `@enc(ciphertext, type:key)` key > `[env].keyFile` (path relative to config directory or absolute) > `[env].key` (inline) > fallback key passed at initialization (`init(Some(key))` or `EnvironmentBuilder::key(key)`; `None` = no fallback) > built-in short key `quickkey1234567` padded with spaces to 32 bytes. Configuration keys always take priority over the init key. AES keys accept a full 32-byte key as 64 hex chars or Base64 (key files may also hold 32 raw bytes), or short text of at most 32 bytes trimmed and padded at the end with ASCII spaces (`0x20`) to 32 bytes; both `aes-gcm` and `aes-cbc` share this rule. A full 32-byte key is recommended for real secrets; the 32-byte form stays compatible with standard AES-256 keys, while short keys serve as an obfuscation/convenience fallback. Keys over 32 bytes are rejected. `rsa` requires a PKCS#8/PKCS#1 private key PEM (short keys are not padded into RSA keys). Key configuration (including the init key) is read only when at least one `@enc` value exists.
 - CLI values override declared non-string slots with parsing to the TOML type (`integer`, `float`, `boolean`); parse failures return `TypeMismatch`. Encrypted values are decrypted to strings before coercion, so a decrypted CLI override is coerced to the declared type as well.
 - Configuration template: [`env.template.toml`](env.template.toml) at the crate root covers `[env]`, placeholder forms, and `--env:` overrides with commented demo values. It is reference only and never loaded at runtime; copy it into an application as `env.toml`.
 
@@ -36,15 +36,15 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-util-encode` (Ba
 
 | Item | Purpose |
 | --- | --- |
-| `init() -> Result<&'static Environment, EnvError>` | Load with default sources and install the process-wide configuration; call once at the start of `main`. Idempotent; failed loads are not cached |
-| `global() -> &'static Environment` | Return the installed process-wide configuration without `Result`; panics when `init()`/`init_with()` has not been called |
+| `init(key: Option<&str>) -> Result<&'static Environment, EnvError>` | Load with default sources and install the process-wide configuration; call once at the start of `main`. `key` is an optional fallback decryption key used only when `[env]` sets no `key`/`keyFile` (`None` uses no fallback). Idempotent; failed loads are not cached |
+| `global() -> &'static Environment` | Return the installed process-wide configuration without `Result`; panics when `init(key)`/`init_with()` has not been called |
 | `init_with(Environment) -> Result<&'static Environment, EnvError>` | Install an already loaded configuration; returns `GlobalAlreadyInitialized` when a configuration is already installed |
 
 ### environment
 
 | Item | Purpose |
 | --- | --- |
-| `Environment::load() -> Result<Environment, EnvError>` | Load `env.toml` from the executable directory using process arguments |
+| `Environment::load() -> Result<Environment, EnvError>` | Load `env.toml` from the executable directory using process arguments (no init fallback key; use `builder().key(..)` to add one) |
 | `Environment::builder() -> EnvironmentBuilder` | Configure explicit path, arguments, and process environment |
 | `Environment::directory() -> &Path` | Canonical directory containing the main `env.toml`, after `--env:path` resolution |
 | `Environment::name() -> Option<&str>` | Environment name from `[env].name` |
@@ -63,6 +63,7 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-util-encode` (Ba
 | `.path(dir)` | Directory containing `env.toml` |
 | `.args(iter)` | Arguments scanned for `--env:` options |
 | `.os_env(iter)` | Replace process environment snapshot used by `${NAME}` lookups |
+| `.key(key)` | Optional fallback decryption key text used only when the configuration sets no `[env].keyFile`/`[env].key`; same formats as `[env].key` |
 | `.load()` | Run the load pipeline |
 
 ### error

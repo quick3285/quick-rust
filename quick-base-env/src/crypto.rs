@@ -11,8 +11,9 @@
 //! An empty type (`@enc(ciphertext, :key)`) selects the default scheme.
 //!
 //! Schemes are `aes-gcm`, `aes-cbc`, and `rsa` (RSA-OAEP with SHA-256). The
-//! default key comes from `[env].keyFile` (higher priority) or `[env].key`;
-//! when neither is set a built-in default short key is used.
+//! default key priority (highest first) is: per-field key, `[env].keyFile`,
+//! `[env].key`, the key passed to initialization (`init(key)` /
+//! `EnvironmentBuilder::key`), and the built-in default short key.
 //!
 //! AES keys accept three forms: a 32-byte key as 64 hex characters or Base64
 //! text, 32 raw bytes from a key file, or a short key text of at most 32
@@ -99,15 +100,18 @@ enum DecryptionKey {
 
 /// Replaces every `@enc(...)` string in `table` with its decrypted plaintext.
 ///
+/// `init_key` is the fallback key text supplied at initialization; it is used
+/// only when the configuration does not set `[env].keyFile` or `[env].key`.
 /// `[env].files`, `[env].key`, and `[env].keyFile` are never decrypted.
 pub(crate) fn decrypt_encrypted_values(
     table: &mut toml::Table,
     base_dir: &Path,
+    init_key: Option<&str>,
 ) -> Result<(), EnvError> {
     if !has_encrypted(table) {
         return Ok(());
     }
-    let global_key = load_global_key(table, base_dir)?;
+    let global_key = load_global_key(table, base_dir, init_key)?;
     decrypt_table_at(table, "", &global_key)
 }
 
@@ -159,35 +163,41 @@ fn join_path(prefix: &str, key: &str) -> String {
     }
 }
 
-fn load_global_key(table: &toml::Table, base_dir: &Path) -> Result<DecryptionKey, EnvError> {
-    let Some(section) = table.get("env").and_then(Value::as_table) else {
-        return Ok(default_key());
-    };
-    if let Some(value) = section.get(KEY_FILE_FIELD) {
-        let Value::String(text) = value else {
-            return Err(invalid_key(format!(
-                "env.{KEY_FILE_FIELD} must be a string"
-            )));
-        };
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            return Err(invalid_key(format!(
-                "env.{KEY_FILE_FIELD} must not be empty"
-            )));
+fn load_global_key(
+    table: &toml::Table,
+    base_dir: &Path,
+    init_key: Option<&str>,
+) -> Result<DecryptionKey, EnvError> {
+    if let Some(section) = table.get("env").and_then(Value::as_table) {
+        if let Some(value) = section.get(KEY_FILE_FIELD) {
+            let Value::String(text) = value else {
+                return Err(invalid_key(format!(
+                    "env.{KEY_FILE_FIELD} must be a string"
+                )));
+            };
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Err(invalid_key(format!(
+                    "env.{KEY_FILE_FIELD} must not be empty"
+                )));
+            }
+            let path = PathBuf::from(trimmed);
+            let path = if path.is_absolute() {
+                path
+            } else {
+                base_dir.join(path)
+            };
+            return load_key_file(path);
         }
-        let path = PathBuf::from(trimmed);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            base_dir.join(path)
-        };
-        return load_key_file(path);
+        if let Some(value) = section.get(KEY_FIELD) {
+            let Value::String(text) = value else {
+                return Err(invalid_key(format!("env.{KEY_FIELD} must be a string")));
+            };
+            return parse_key_text(text).map_err(invalid_key);
+        }
     }
-    if let Some(value) = section.get(KEY_FIELD) {
-        let Value::String(text) = value else {
-            return Err(invalid_key(format!("env.{KEY_FIELD} must be a string")));
-        };
-        return parse_key_text(text).map_err(invalid_key);
+    if let Some(text) = init_key {
+        return parse_key_text(text).map_err(|message| invalid_key(format!("init key: {message}")));
     }
     Ok(default_key())
 }

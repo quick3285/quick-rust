@@ -26,7 +26,9 @@ impl Environment {
     }
 
     /// Loads `env.toml` from the executable directory, scanning process arguments for `--env:` options.
-    /// `@enc(...)` values are decrypted automatically with the key configured in `[env]`.
+    /// `@enc(...)` values are decrypted automatically with the key configured in `[env]`
+    /// (or the built-in default key). Use [`Environment::builder`] with `.key(...)` to
+    /// supply a fallback key; configuration keys take priority.
     pub fn load() -> Result<Self, EnvError> {
         EnvironmentBuilder::new().load()
     }

@@ -1,7 +1,7 @@
 //! Text logging initialized from the `[tracing]` section of `quick-base-env`.
 //!
 //! [`init`] reads `[tracing]` from the process-wide environment installed by
-//! `quick_base_env::init()` and installs a text-format subscriber writing to the
+//! `quick_base_env::init(None)` and installs a text-format subscriber writing to the
 //! console, a rolling log file, or both. Formatting options cover the
 //! timestamp pattern and timezone, ANSI colours, and whether level, target,
 //! thread, and source location columns are printed. Filtering combines the

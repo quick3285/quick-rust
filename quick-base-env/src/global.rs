@@ -14,11 +14,19 @@ static GLOBAL: OnceLock<Environment> = OnceLock::new();
 /// executable directory, scans process arguments for `--env:` options, and
 /// decrypts `@enc(...)` values with the key configured in `[env]`.
 /// Calling `init` again returns the installed configuration without reloading.
-pub fn init() -> Result<&'static Environment, EnvError> {
+///
+/// `key` is an optional fallback decryption key text used only when the
+/// configuration does not set `[env].keyFile` or `[env].key`; configuration
+/// keys always take priority. Pass `None` to use the built-in default key.
+pub fn init(key: Option<&str>) -> Result<&'static Environment, EnvError> {
     if let Some(environment) = GLOBAL.get() {
         return Ok(environment);
     }
-    let environment = Environment::load()?;
+    let mut builder = Environment::builder();
+    if let Some(key) = key {
+        builder = builder.key(key);
+    }
+    let environment = builder.load()?;
     let _ = GLOBAL.set(environment);
     GLOBAL.get().ok_or(EnvError::GlobalAlreadyInitialized)
 }
@@ -29,7 +37,7 @@ pub fn init() -> Result<&'static Environment, EnvError> {
 pub fn global() -> &'static Environment {
     GLOBAL
         .get()
-        .expect("quick-base-env: call quick_base_env::init() before quick_base_env::global()")
+        .expect("quick-base-env: call quick_base_env::init(None) before quick_base_env::global()")
 }
 
 /// Installs an already loaded configuration as the process-wide one.
@@ -68,9 +76,9 @@ mod test {
             return Err("expected global() to panic before init()".to_string());
         }
 
-        // No env.toml next to the test binary: init() fails and the failure
+        // No env.toml next to the test binary: init(None) fails and the failure
         // is not cached.
-        match init() {
+        match init(None) {
             Err(EnvError::FileNotFound { .. }) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
         }
@@ -95,9 +103,9 @@ mod test {
             return Err("global() returned a different instance".to_string());
         }
 
-        let again = init().map_err(|error| error.to_string())?;
+        let again = init(None).map_err(|error| error.to_string())?;
         if !std::ptr::eq(again, installed) {
-            return Err("init() reloaded the configuration".to_string());
+            return Err("init(None) reloaded the configuration".to_string());
         }
 
         match init_with(load(&dir)?) {
