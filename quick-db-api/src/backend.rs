@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::dialect::Dialect;
-use crate::error::Error;
+use crate::error::{DatabaseError, Error};
 use crate::fragment::Fragment;
 use crate::result::ExecuteResult;
 use crate::row::OwnedRow;
@@ -23,16 +23,21 @@ pub trait PoolBackend: Send + Sync {
     fn dialect(&self) -> Dialect;
 
     /// Executes a statement that does not return rows.
+    ///
+    /// Errors may be compile-domain (the fragment does not compile) or
+    /// database-domain (the backend failed).
     fn execute<'a>(&'a self, query: &'a Fragment) -> BoxFuture<'a, Result<ExecuteResult, Error>>;
 
     /// Executes a query and returns all rows.
-    fn fetch_all<'a>(&'a self, query: &'a Fragment) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>>;
+    fn query_raw<'a>(&'a self, query: &'a Fragment) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>>;
 
     /// Acquires a dedicated connection from the pool.
-    fn acquire<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, Error>>;
+    fn acquire<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, DatabaseError>>;
 
     /// Starts a transaction, borrowing the pool for `'a`.
-    fn begin<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>>;
+    fn begin_transaction<'a>(
+        &'a self,
+    ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>>;
 }
 
 /// Driver implementation behind [`Connection`](crate::Connection).
@@ -47,13 +52,15 @@ pub trait ConnectionBackend: Send {
     ) -> BoxFuture<'a, Result<ExecuteResult, Error>>;
 
     /// Executes a query and returns all rows.
-    fn fetch_all<'a>(
+    fn query_raw<'a>(
         &'a mut self,
         query: &'a Fragment,
     ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>>;
 
     /// Starts a transaction on this connection, borrowing it for `'a`.
-    fn begin<'a>(&'a mut self) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>>;
+    fn begin_transaction<'a>(
+        &'a mut self,
+    ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>>;
 }
 
 /// Driver implementation behind [`Transaction`](crate::Transaction).
@@ -74,18 +81,18 @@ pub trait TransactionBackend: Send {
     ) -> BoxFuture<'a, Result<ExecuteResult, Error>>;
 
     /// Executes a query and returns all rows.
-    fn fetch_all<'a>(
+    fn query_raw<'a>(
         &'a mut self,
         query: &'a Fragment,
     ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>>;
 
     /// Commits the transaction and consumes the backend.
-    fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+    fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
     where
         Self: 'a;
 
     /// Rolls back the transaction and consumes the backend.
-    fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+    fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
     where
         Self: 'a;
 }

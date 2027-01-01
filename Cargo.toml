@@ -11,6 +11,7 @@ members = [
   "quick-util-str",
   "quick-util-time",
   "example",
+  "example/example-db-api",
 ]
 # Members are added as crates are created: each crate lives at the repository root
 # in a directory named exactly like its Cargo package name.

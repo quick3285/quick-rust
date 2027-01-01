@@ -5,8 +5,8 @@ use std::fmt;
 /// Errors reported by configuration parsing, driver setup, and row decoding.
 ///
 /// Errors from `sqlx` that happen while executing a query are wrapped directly
-/// as `quick_db_api::Error::Backend`; errors produced by this crate are wrapped
-/// the same way when they cross the `quick-db-api` boundary.
+/// as `quick_db_api::DatabaseError::Backend`; errors produced by this crate are
+/// wrapped the same way when they cross the `quick-db-api` boundary.
 #[derive(Debug)]
 pub enum MysqlError {
     /// A `[mysql]` configuration value has the wrong type or an invalid value.
@@ -16,15 +16,16 @@ pub enum MysqlError {
         /// Human-readable reason.
         message: String,
     },
-    /// A data source name passed to `Pool::connect` is not defined under `[mysql]`.
-    UnknownSource {
-        /// Requested data source name.
-        name: String,
+    /// A scope passed to `Pool::connect_with_scope` or
+    /// `Pool::connect_driver_with_scope` is not defined under `[mysql]`.
+    UnknownScope {
+        /// Requested scope name.
+        scope: String,
     },
-    /// Opening the connection pool for a data source failed.
+    /// Opening the connection pool for a scope failed.
     Connect {
-        /// Data source name.
-        source: String,
+        /// Scope name; `None` is the default scope (`[mysql]`).
+        scope: Option<String>,
         /// Underlying connection error message.
         message: String,
     },
@@ -50,15 +51,21 @@ impl fmt::Display for MysqlError {
             Self::Config { key, message } => {
                 write!(formatter, "invalid configuration `{key}`: {message}")
             }
-            Self::UnknownSource { name } => {
-                write!(formatter, "unknown MySQL data source `{name}`")
+            Self::UnknownScope { scope } => {
+                write!(formatter, "unknown MySQL scope `{scope}`")
             }
-            Self::Connect { source, message } => {
-                write!(
+            Self::Connect { scope, message } => match scope {
+                Some(scope) => {
+                    write!(
+                        formatter,
+                        "failed to connect MySQL scope `{scope}`: {message}"
+                    )
+                }
+                None => write!(
                     formatter,
-                    "failed to connect MySQL data source `{source}`: {message}"
-                )
-            }
+                    "failed to connect MySQL default scope: {message}"
+                ),
+            },
             Self::Decode { column, message } => {
                 write!(
                     formatter,

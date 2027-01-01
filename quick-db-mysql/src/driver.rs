@@ -1,6 +1,6 @@
 //! The `MySql` driver handle registered with `quick-db-api`.
 
-use quick_db_api::{BoxFuture, Dialect, Driver, Error, PoolBackend};
+use quick_db_api::{BoxFuture, DatabaseError, Dialect, Driver, PoolBackend};
 
 use crate::backend::{SqlxPool, connect_pool};
 use crate::config::Config;
@@ -9,8 +9,11 @@ use crate::config::Config;
 /// [`global`](crate::global).
 ///
 /// It owns the parsed `[mysql]` configuration and implements
-/// [`quick_db_api::Driver`], so `quick_db_api::Pool::connect("mysql", name)`
-/// opens a pool using the data source resolved from that configuration.
+/// [`quick_db_api::Driver`], so `quick_db_api::Pool::connect()` (default
+/// driver, scope `None`), `Pool::connect_driver("mysql")`, or
+/// `Pool::connect_with_scope(Some(scope))` /
+/// `Pool::connect_driver_with_scope("mysql", Some(scope))` opens a pool using
+/// the resolved scope from that configuration.
 #[derive(Debug)]
 pub struct MySql {
     config: Config,
@@ -36,10 +39,13 @@ impl Driver for MySql {
         Dialect::MySql
     }
 
-    fn connect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Box<dyn PoolBackend>, Error>> {
+    fn connect<'a>(
+        &'a self,
+        scope: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Box<dyn PoolBackend>, DatabaseError>> {
         Box::pin(async move {
-            let source = self.config.source(name).map_err(Error::backend)?;
-            let pool = connect_pool(source, name).await?;
+            let config = self.config.scope(scope).map_err(DatabaseError::backend)?;
+            let pool = connect_pool(config, scope).await?;
             Ok(Box::new(SqlxPool::new(pool)) as Box<dyn PoolBackend>)
         })
     }

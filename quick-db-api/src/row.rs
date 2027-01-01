@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::error::MappingError;
 use crate::value::{FromValue, Value};
 
 /// Column metadata of a result row.
@@ -25,7 +25,7 @@ pub trait Row {
     fn columns(&self) -> &[Column];
 
     /// Returns the cell value at zero-based `index`.
-    fn value(&self, index: usize) -> Result<Value, Error>;
+    fn value(&self, index: usize) -> Result<Value, MappingError>;
 
     /// Returns the zero-based index of a column name.
     fn index_of(&self, name: &str) -> Option<usize> {
@@ -33,26 +33,42 @@ pub trait Row {
     }
 
     /// Returns the cell value of a named column.
-    fn value_by_name(&self, name: &str) -> Result<Value, Error> {
-        let index = self.index_of(name).ok_or_else(|| Error::ColumnNotFound {
-            name: name.to_string(),
-        })?;
+    fn value_by_name(&self, name: &str) -> Result<Value, MappingError> {
+        let index = self
+            .index_of(name)
+            .ok_or_else(|| MappingError::ColumnNotFound {
+                name: name.to_string(),
+            })?;
         self.value(index)
     }
 
     /// Reads a named column and converts it to `T`.
-    fn get<T: FromValue>(&self, name: &str) -> Result<T, Error> {
+    fn get<T: FromValue>(&self, name: &str) -> Result<T, MappingError> {
         T::from_value(self.value_by_name(name)?)
     }
 
     /// Reads a column by index and converts it to `T`.
-    fn get_at<T: FromValue>(&self, index: usize) -> Result<T, Error> {
+    fn get_at<T: FromValue>(&self, index: usize) -> Result<T, MappingError> {
         T::from_value(self.value(index)?)
     }
 
     /// Reads a named column; SQL NULL becomes `None`.
-    fn get_optional<T: FromValue>(&self, name: &str) -> Result<Option<T>, Error> {
+    fn get_optional<T: FromValue>(&self, name: &str) -> Result<Option<T>, MappingError> {
         Option::<T>::from_value(self.value_by_name(name)?)
+    }
+
+    /// Consumes the row into an [`OwnedRow`], cloning cells when the row is not
+    /// already owned. Used by struct-mapping queries to move values out.
+    fn into_owned_row(self) -> Result<OwnedRow, MappingError>
+    where
+        Self: Sized,
+    {
+        let columns = self.columns().to_vec();
+        let mut values = Vec::with_capacity(columns.len());
+        for index in 0..columns.len() {
+            values.push(self.value(index)?);
+        }
+        Ok(OwnedRow::new(columns, values))
     }
 }
 
@@ -72,6 +88,11 @@ impl OwnedRow {
     pub fn new(columns: Vec<Column>, values: Vec<Value>) -> Self {
         Self { columns, values }
     }
+
+    /// Splits the row into its column metadata and cell values.
+    pub(crate) fn into_parts(self) -> (Vec<Column>, Vec<Value>) {
+        (self.columns, self.values)
+    }
 }
 
 impl Row for OwnedRow {
@@ -79,14 +100,18 @@ impl Row for OwnedRow {
         &self.columns
     }
 
-    fn value(&self, index: usize) -> Result<Value, Error> {
+    fn value(&self, index: usize) -> Result<Value, MappingError> {
         self.values
             .get(index)
             .cloned()
-            .ok_or(Error::ColumnOutOfRange {
+            .ok_or(MappingError::ColumnOutOfRange {
                 index,
                 count: self.values.len(),
             })
+    }
+
+    fn into_owned_row(self) -> Result<OwnedRow, MappingError> {
+        Ok(self)
     }
 }
 
@@ -105,11 +130,11 @@ mod test {
             &self.columns
         }
 
-        fn value(&self, index: usize) -> Result<Value, Error> {
+        fn value(&self, index: usize) -> Result<Value, MappingError> {
             self.values
                 .get(index)
                 .cloned()
-                .ok_or(Error::ColumnOutOfRange {
+                .ok_or(MappingError::ColumnOutOfRange {
                     index,
                     count: self.values.len(),
                 })
@@ -152,19 +177,19 @@ mod test {
         let row = row();
         if !matches!(
             row.value_by_name("missing"),
-            Err(Error::ColumnNotFound { ref name }) if name == "missing"
+            Err(MappingError::ColumnNotFound { ref name }) if name == "missing"
         ) {
             return Err("expected ColumnNotFound".to_string());
         }
         if !matches!(
             row.value(9),
-            Err(Error::ColumnOutOfRange { index: 9, count: 3 })
+            Err(MappingError::ColumnOutOfRange { index: 9, count: 3 })
         ) {
             return Err("expected ColumnOutOfRange".to_string());
         }
         if !matches!(
             row.get::<i64>("title"),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "i64",
                 actual: "text"
             })

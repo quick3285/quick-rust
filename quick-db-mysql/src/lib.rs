@@ -9,9 +9,9 @@
 //!     quick_base_env::init()?;
 //!     quick_db_mysql::init()?;
 //!
-//!     let pool = quick_db_api::Pool::connect("mysql", "main").await?;
+//!     let pool = quick_db_api::Pool::connect().await?;
 //!     let mut connection = pool.acquire().await?;
-//!     let mut transaction = connection.begin().await?;
+//!     let mut transaction = connection.begin_transaction().await?;
 //!     transaction.commit().await?;
 //!     Ok(())
 //! }
@@ -30,9 +30,12 @@
 //!   `DATETIME` / `TIMESTAMP` → `Text` (`YYYY-MM-DD HH:MM:SS[.ffffff]`)
 //! - SQL `NULL` → `Null`
 //!
-//! The `[mysql]` section is the default data source (also named `main` or
-//! `default`); a `[mysql.<name>]` sub-table defines another data source whose
-//! fields override the ones inherited from `[mysql]`.
+//! The `[mysql]` section is the default scope (`scope = None`, selected with
+//! `Pool::connect()` or `Pool::connect_driver("mysql")` once `"mysql"` is the
+//! default driver); a `[mysql.<scope>]` sub-table defines a named scope whose
+//! fields override the ones inherited from `[mysql]`, selected with
+//! `Pool::connect_with_scope(Some("<scope>"))` or
+//! `Pool::connect_driver_with_scope("mysql", Some("<scope>"))`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

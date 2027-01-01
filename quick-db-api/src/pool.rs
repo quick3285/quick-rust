@@ -6,15 +6,16 @@ use std::sync::Arc;
 use crate::backend::{ConnectionBackend, PoolBackend, TransactionBackend};
 use crate::database::Executor;
 use crate::dialect::Dialect;
-use crate::error::Error;
+use crate::error::{DatabaseError, Error};
 use crate::fragment::Fragment;
-use crate::registry::registered_driver;
+use crate::registry::{Driver, default_driver, registered_driver};
 use crate::result::ExecuteResult;
 use crate::row::OwnedRow;
 
 /// Cheaply cloneable handle to a driver connection pool.
 ///
-/// A pool is obtained with [`Pool::connect`], shares one backend across its
+/// A pool is obtained with [`Pool::connect`] (default driver) or
+/// [`Pool::connect_driver`] (driver by name), shares one backend across its
 /// clones, and implements [`Executor`] for one-off statements and queries.
 /// Give each task its own clone.
 #[derive(Clone)]
@@ -23,20 +24,68 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// Connects through a driver previously registered with
-    /// [`register_driver`](crate::register_driver).
+    /// Connects using the default driver and its default scope (`None`).
+    ///
+    /// The default driver is the first driver registered with
+    /// [`register_driver`](crate::register_driver) in the process; driver
+    /// crates register from their startup function (for example
+    /// `quick_db_mysql::init()`). Shorthand for
+    /// [`connect_with_scope(None)`](Self::connect_with_scope).
+    ///
+    /// Returns [`DatabaseError::NoDriverRegistered`] when no driver has been
+    /// registered yet.
+    pub async fn connect() -> Result<Self, DatabaseError> {
+        Self::connect_with_scope(None).await
+    }
+
+    /// Connects using the default driver and an optional scope.
+    ///
+    /// `scope` is optional and defaults to `None`: `None` selects the
+    /// driver's default scope (`[<driver>]`), `Some(scope)` selects the named
+    /// scope `[<driver>.<scope>]`; it is passed through to
+    /// [`Driver::connect`](crate::Driver::connect).
+    ///
+    /// Returns [`DatabaseError::NoDriverRegistered`] when no driver has been
+    /// registered yet.
+    pub async fn connect_with_scope(scope: Option<&str>) -> Result<Self, DatabaseError> {
+        let driver = default_driver().ok_or(DatabaseError::NoDriverRegistered)?;
+        Self::open(driver, scope).await
+    }
+
+    /// Connects through the driver registered under `driver` using its default
+    /// scope (`None`).
+    ///
+    /// Shorthand for
+    /// [`connect_driver_with_scope(driver, None)`](Self::connect_driver_with_scope).
+    /// Returns [`DatabaseError::DriverNotFound`] when no driver is registered
+    /// under `driver`.
+    pub async fn connect_driver(driver: &str) -> Result<Self, DatabaseError> {
+        Self::connect_driver_with_scope(driver, None).await
+    }
+
+    /// Connects through the driver registered under `driver` using an optional
+    /// scope.
     ///
     /// `driver` is the registered driver name such as `"mysql"` or
-    /// `"postgres"`; `name` is a driver-defined data source name passed through
-    /// to [`Driver::connect`](crate::Driver::connect).
+    /// `"postgres"`. `scope` is optional and defaults to `None`: `None` selects
+    /// the driver's default scope (`[<driver>]`), `Some(scope)` selects the
+    /// named scope `[<driver>.<scope>]`; it is passed through to
+    /// [`Driver::connect`](crate::Driver::connect).
     ///
-    /// Returns [`Error::DriverNotFound`] when no driver is registered under
-    /// `driver`.
-    pub async fn connect(driver: &str, name: &str) -> Result<Self, Error> {
-        let driver = registered_driver(driver).ok_or_else(|| Error::DriverNotFound {
+    /// Returns [`DatabaseError::DriverNotFound`] when no driver is registered
+    /// under `driver`.
+    pub async fn connect_driver_with_scope(
+        driver: &str,
+        scope: Option<&str>,
+    ) -> Result<Self, DatabaseError> {
+        let driver = registered_driver(driver).ok_or_else(|| DatabaseError::DriverNotFound {
             name: driver.to_string(),
         })?;
-        let inner = driver.connect(name).await?;
+        Self::open(driver, scope).await
+    }
+
+    async fn open(driver: &'static dyn Driver, scope: Option<&str>) -> Result<Self, DatabaseError> {
+        let inner = driver.connect(scope).await?;
         Ok(Self {
             inner: Arc::from(inner),
         })
@@ -48,16 +97,16 @@ impl Pool {
     }
 
     /// Acquires a dedicated connection from the pool.
-    pub async fn acquire(&self) -> Result<Connection, Error> {
+    pub async fn acquire(&self) -> Result<Connection, DatabaseError> {
         Ok(Connection {
             inner: self.inner.acquire().await?,
         })
     }
 
     /// Starts a transaction backed by a pooled connection.
-    pub async fn begin(&self) -> Result<Transaction<'_>, Error> {
+    pub async fn begin_transaction(&self) -> Result<Transaction<'_>, DatabaseError> {
         Ok(Transaction {
-            inner: self.inner.begin().await?,
+            inner: self.inner.begin_transaction().await?,
         })
     }
 }
@@ -69,8 +118,8 @@ impl Executor for Pool {
         self.inner.execute(query).await
     }
 
-    async fn fetch_all(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
-        self.inner.fetch_all(query).await
+    async fn query_raw(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
+        self.inner.query_raw(query).await
     }
 }
 
@@ -86,9 +135,9 @@ impl Connection {
     }
 
     /// Starts a transaction that borrows this connection.
-    pub async fn begin(&mut self) -> Result<Transaction<'_>, Error> {
+    pub async fn begin_transaction(&mut self) -> Result<Transaction<'_>, DatabaseError> {
         Ok(Transaction {
-            inner: self.inner.begin().await?,
+            inner: self.inner.begin_transaction().await?,
         })
     }
 }
@@ -100,8 +149,8 @@ impl Executor for Connection {
         self.inner.execute(query).await
     }
 
-    async fn fetch_all(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
-        self.inner.fetch_all(query).await
+    async fn query_raw(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
+        self.inner.query_raw(query).await
     }
 }
 
@@ -121,12 +170,12 @@ impl Transaction<'_> {
     }
 
     /// Commits the transaction.
-    pub async fn commit(self) -> Result<(), Error> {
+    pub async fn commit(self) -> Result<(), DatabaseError> {
         self.inner.commit().await
     }
 
     /// Rolls back the transaction.
-    pub async fn rollback(self) -> Result<(), Error> {
+    pub async fn rollback(self) -> Result<(), DatabaseError> {
         self.inner.rollback().await
     }
 }
@@ -138,8 +187,8 @@ impl Executor for Transaction<'_> {
         self.inner.execute(query).await
     }
 
-    async fn fetch_all(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
-        self.inner.fetch_all(query).await
+    async fn query_raw(&mut self, query: &Fragment) -> Result<Vec<OwnedRow>, Error> {
+        self.inner.query_raw(query).await
     }
 }
 
@@ -149,10 +198,10 @@ mod test {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::args;
     use crate::backend::{BoxFuture, ConnectionBackend, PoolBackend, TransactionBackend};
     use crate::fragment::CompiledQuery;
-    use crate::params;
-    use crate::registry::{Driver, register_driver, registered_driver};
+    use crate::registry::{Driver, default_driver, register_driver, registered_driver};
     use crate::row::{Column, Row};
     use crate::test_support::{block_on, ensure_eq};
     use crate::value::Value;
@@ -200,11 +249,13 @@ mod test {
 
         fn connect<'a>(
             &'a self,
-            name: &'a str,
-        ) -> BoxFuture<'a, Result<Box<dyn PoolBackend>, Error>> {
+            scope: Option<&'a str>,
+        ) -> BoxFuture<'a, Result<Box<dyn PoolBackend>, DatabaseError>> {
             Box::pin(async move {
-                if name == "missing" {
-                    return Err(Error::backend(std::io::Error::other("unknown data source")));
+                if scope == Some("missing") {
+                    return Err(DatabaseError::backend(std::io::Error::other(
+                        "unknown scope",
+                    )));
                 }
                 Ok(Box::new(MockPool {
                     dialect: self.dialect,
@@ -237,7 +288,7 @@ mod test {
             })
         }
 
-        fn fetch_all<'a>(
+        fn query_raw<'a>(
             &'a self,
             query: &'a Fragment,
         ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
@@ -247,7 +298,9 @@ mod test {
             })
         }
 
-        fn acquire<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, Error>> {
+        fn acquire<'a>(
+            &'a self,
+        ) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, DatabaseError>> {
             Box::pin(async move {
                 Ok(Box::new(MockConnection {
                     dialect: self.dialect,
@@ -256,7 +309,9 @@ mod test {
             })
         }
 
-        fn begin<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>> {
+        fn begin_transaction<'a>(
+            &'a self,
+        ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>> {
             Box::pin(async move {
                 Ok(
                     Box::new(MockTransaction::new(self.dialect, self.state.clone()))
@@ -289,7 +344,7 @@ mod test {
             })
         }
 
-        fn fetch_all<'a>(
+        fn query_raw<'a>(
             &'a mut self,
             query: &'a Fragment,
         ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
@@ -299,9 +354,9 @@ mod test {
             })
         }
 
-        fn begin<'a>(
+        fn begin_transaction<'a>(
             &'a mut self,
-        ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>> {
+        ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>> {
             Box::pin(async move {
                 Ok(
                     Box::new(MockTransaction::new(self.dialect, self.state.clone()))
@@ -345,7 +400,7 @@ mod test {
             })
         }
 
-        fn fetch_all<'a>(
+        fn query_raw<'a>(
             &'a mut self,
             query: &'a Fragment,
         ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
@@ -355,7 +410,7 @@ mod test {
             })
         }
 
-        fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+        fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
         where
             Self: 'a,
         {
@@ -365,7 +420,7 @@ mod test {
             Box::pin(async { Ok(()) })
         }
 
-        fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+        fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
         where
             Self: 'a,
         {
@@ -397,6 +452,36 @@ mod test {
         register_driver(driver).map_err(|error| error.to_string())
     }
 
+    #[test]
+    fn connect_uses_the_default_driver() -> Result<(), String> {
+        let state = Arc::new(MockState::default());
+        register_mock("test-facade-default", Dialect::MySql, state)?;
+        let default = default_driver().ok_or_else(|| "expected a default driver".to_string())?;
+
+        block_on(async {
+            let pool = Pool::connect().await.map_err(|error| error.to_string())?;
+            ensure_eq(pool.dialect(), default.dialect())?;
+
+            let error = Pool::connect_with_scope(Some("missing"))
+                .await
+                .err()
+                .ok_or_else(|| "expected backend error".to_string())?;
+            if !matches!(
+                &error,
+                DatabaseError::Backend { source } if source.to_string() == "unknown scope"
+            ) {
+                return Err(format!("expected backend error, got {error:?}"));
+            }
+            Ok::<(), String>(())
+        })
+    }
+
+    #[derive(serde::Deserialize)]
+    struct MockItem {
+        id: i64,
+        title: String,
+    }
+
     fn mock_rows() -> Vec<OwnedRow> {
         vec![OwnedRow::new(
             vec![Column::new("id"), Column::new("title")],
@@ -412,12 +497,12 @@ mod test {
 
     #[test]
     fn connect_reports_unregistered_driver() -> Result<(), String> {
-        let error = block_on(Pool::connect("test-facade-unregistered", "main"))
+        let error = block_on(Pool::connect_driver("test-facade-unregistered"))
             .err()
             .ok_or_else(|| "expected DriverNotFound".to_string())?;
         if !matches!(
             error,
-            Error::DriverNotFound { ref name } if name == "test-facade-unregistered"
+            DatabaseError::DriverNotFound { ref name } if name == "test-facade-unregistered"
         ) {
             return Err(format!("expected DriverNotFound, got {error:?}"));
         }
@@ -440,7 +525,7 @@ mod test {
         }));
         if !matches!(
             register_driver(duplicate),
-            Err(Error::DriverAlreadyRegistered { ref name }) if name == "test-facade-dup"
+            Err(DatabaseError::DriverAlreadyRegistered { ref name }) if name == "test-facade-dup"
         ) {
             return Err("expected DriverAlreadyRegistered".to_string());
         }
@@ -456,12 +541,15 @@ mod test {
         let state = Arc::new(MockState::default());
         register_mock("test-facade-error", Dialect::MySql, state)?;
 
-        let error = block_on(Pool::connect("test-facade-error", "missing"))
-            .err()
-            .ok_or_else(|| "expected backend error".to_string())?;
+        let error = block_on(Pool::connect_driver_with_scope(
+            "test-facade-error",
+            Some("missing"),
+        ))
+        .err()
+        .ok_or_else(|| "expected backend error".to_string())?;
         if !matches!(
             &error,
-            Error::Backend { source } if source.to_string() == "unknown data source"
+            DatabaseError::Backend { source } if source.to_string() == "unknown scope"
         ) {
             return Err(format!("expected backend error, got {error:?}"));
         }
@@ -477,12 +565,12 @@ mod test {
         register_mock("test-facade-pool", Dialect::MySql, state.clone())?;
 
         let mut pool =
-            block_on(Pool::connect("test-facade-pool", "main")).map_err(|e| e.to_string())?;
+            block_on(Pool::connect_driver("test-facade-pool")).map_err(|e| e.to_string())?;
         let mut cloned = pool.clone();
         ensure_eq(pool.dialect(), Dialect::MySql)?;
 
-        let mut query = Fragment::new("select id, title from news where is_publish = :publish");
-        query.bind(params! { publish: true });
+        let mut query = Fragment::new("select id, title from news where is_publish = {publish}");
+        query.bind(args![publish = true]);
 
         let result = block_on(pool.execute(&query)).map_err(|e| e.to_string())?;
         ensure_eq(
@@ -493,7 +581,7 @@ mod test {
             },
         )?;
 
-        let future = pool.fetch_all(&query);
+        let future = pool.query_raw(&query);
         assert_send(&future);
         let rows = block_on(future).map_err(|e| e.to_string())?;
         ensure_eq(rows.len(), 1)?;
@@ -503,16 +591,26 @@ mod test {
             Some("hello".to_string()),
         )?;
 
-        let row = block_on(pool.fetch_one(&query)).map_err(|e| e.to_string())?;
+        let row = block_on(pool.query_one_raw(&query))
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "expected one raw row".to_string())?;
         ensure_eq(row.get::<i64>("id").ok(), Some(7))?;
-        let optional = block_on(pool.fetch_optional(&query)).map_err(|e| e.to_string())?;
-        ensure_eq(optional.is_some(), true)?;
+
+        let items = block_on(pool.query::<MockItem>(&query)).map_err(|e| e.to_string())?;
+        ensure_eq(items.len(), 1)?;
+        ensure_eq(items[0].id, 7)?;
+        ensure_eq(items[0].title.as_str(), "hello")?;
+
+        let item = block_on(pool.query_one::<MockItem>(&query))
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "expected one mapped row".to_string())?;
+        ensure_eq(item.id, 7)?;
 
         // A clone shares the same backend state.
         block_on(cloned.execute(&query)).map_err(|e| e.to_string())?;
 
         let recorded = state.compiled();
-        ensure_eq(recorded.len(), 5)?;
+        ensure_eq(recorded.len(), 6)?;
         ensure_eq(
             recorded[0].sql.as_str(),
             "select id, title from news where is_publish = ?",
@@ -522,25 +620,36 @@ mod test {
     }
 
     #[test]
-    fn reports_row_not_found_for_empty_results() -> Result<(), String> {
+    fn returns_none_and_empty_rows_for_empty_results() -> Result<(), String> {
         let state = Arc::new(MockState::default());
         register_mock("test-facade-empty", Dialect::MySql, state)?;
 
         block_on(async {
-            let mut pool = Pool::connect("test-facade-empty", "main")
+            let mut pool = Pool::connect_driver("test-facade-empty")
                 .await
                 .map_err(|error| error.to_string())?;
             let query = Fragment::new("select id from news");
 
-            let optional = pool
-                .fetch_optional(&query)
+            let row = pool
+                .query_one_raw(&query)
                 .await
                 .map_err(|error| error.to_string())?;
-            if optional.is_some() {
-                return Err("expected None for empty result".to_string());
+            if row.is_some() {
+                return Err("expected None for empty raw result".to_string());
             }
-            if !matches!(pool.fetch_one(&query).await, Err(Error::RowNotFound)) {
-                return Err("expected RowNotFound".to_string());
+            let item = pool
+                .query_one::<MockItem>(&query)
+                .await
+                .map_err(|error| error.to_string())?;
+            if item.is_some() {
+                return Err("expected None for empty mapped result".to_string());
+            }
+            let items = pool
+                .query::<MockItem>(&query)
+                .await
+                .map_err(|error| error.to_string())?;
+            if !items.is_empty() {
+                return Err("expected empty Vec for empty result".to_string());
             }
             Ok::<(), String>(())
         })
@@ -555,7 +664,7 @@ mod test {
         register_mock("test-facade-flow", Dialect::Postgres, state.clone())?;
 
         block_on(async {
-            let pool = Pool::connect("test-facade-flow", "main")
+            let pool = Pool::connect_driver("test-facade-flow")
                 .await
                 .map_err(|error| error.to_string())?;
             ensure_eq(pool.dialect(), Dialect::Postgres)?;
@@ -563,8 +672,8 @@ mod test {
             let mut connection = pool.acquire().await.map_err(|error| error.to_string())?;
             ensure_eq(connection.dialect(), Dialect::Postgres)?;
 
-            let mut query = Fragment::new("insert into news (title) values (:title)");
-            query.bind(params! { title: "hello" });
+            let mut query = Fragment::new("insert into news (title) values ({title})");
+            query.bind(args![title = "hello"]);
 
             let result = connection
                 .execute(&query)
@@ -573,13 +682,13 @@ mod test {
             ensure_eq(result.affected_rows, 1)?;
 
             let rows = connection
-                .fetch_all(&query)
+                .query_raw(&query)
                 .await
                 .map_err(|error| error.to_string())?;
             ensure_eq(rows.len(), 1)?;
 
             let mut transaction = connection
-                .begin()
+                .begin_transaction()
                 .await
                 .map_err(|error| error.to_string())?;
             ensure_eq(transaction.dialect(), Dialect::Postgres)?;
@@ -596,7 +705,7 @@ mod test {
             ensure_eq(state.rollbacks.load(Ordering::SeqCst), 0)?;
 
             let transaction = connection
-                .begin()
+                .begin_transaction()
                 .await
                 .map_err(|error| error.to_string())?;
             transaction
@@ -607,22 +716,26 @@ mod test {
 
             {
                 let mut transaction = connection
-                    .begin()
+                    .begin_transaction()
                     .await
                     .map_err(|error| error.to_string())?;
                 let rows = transaction
-                    .fetch_all(&query)
+                    .query_raw(&query)
                     .await
                     .map_err(|error| error.to_string())?;
                 ensure_eq(rows.len(), 1)?;
             }
             ensure_eq(state.rollbacks.load(Ordering::SeqCst), 2)?;
 
-            let mut transaction = pool.begin().await.map_err(|error| error.to_string())?;
-            let row = transaction
-                .fetch_one(&query)
+            let mut transaction = pool
+                .begin_transaction()
                 .await
                 .map_err(|error| error.to_string())?;
+            let row = transaction
+                .query_one_raw(&query)
+                .await
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| "expected one raw row".to_string())?;
             ensure_eq(row.get::<i64>("id").ok(), Some(7))?;
             transaction
                 .commit()

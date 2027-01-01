@@ -9,5 +9,6 @@ quick-base-env = { path = "../quick-base-env" }
 quick-base-tracing = { path = "../quick-base-tracing" }
 quick-db-api = { path = "../quick-db-api" }
 quick-db-mysql = { path = "../quick-db-mysql" }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"

@@ -68,7 +68,7 @@ mod test {
     use super::*;
     use crate::test_support::{TempDir, block_on, ensure_eq};
     use quick_base_env::Environment;
-    use quick_db_api::{Dialect, Error, Pool};
+    use quick_db_api::{DatabaseError, Dialect, Pool};
 
     #[test]
     fn requires_init_and_registers_driver() -> Result<(), String> {
@@ -117,16 +117,16 @@ database = "news"
             return Err("init() returned a different handle".to_string());
         }
 
-        // Selecting an unknown data source fails before any network connection.
-        let error = block_on(Pool::connect("mysql", "missing"))
+        // Selecting an unknown scope fails before any network connection.
+        let error = block_on(Pool::connect_driver_with_scope("mysql", Some("missing")))
             .err()
             .ok_or_else(|| "expected connect error".to_string())?;
         if !matches!(
             &error,
-            Error::Backend { source } if source.to_string().contains("unknown MySQL data source `missing`")
+            DatabaseError::Backend { source } if source.to_string().contains("unknown MySQL scope `missing`")
         ) {
             return Err(format!(
-                "expected UnknownSource backend error, got {error:?}"
+                "expected UnknownScope backend error, got {error:?}"
             ));
         }
         Ok(())

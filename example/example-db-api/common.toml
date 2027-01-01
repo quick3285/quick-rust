@@ -1,0 +1,5 @@
+[tracing]
+level = "info"
+
+[server]
+timeout_seconds = 30

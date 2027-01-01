@@ -2,6 +2,8 @@
 
 Environment configuration loader for server-side binaries. Configuration is written in TOML, merged from a main `env.toml` and any files it imports, and resolved from `${...}` placeholders that read configuration variables and process environment variables. Command-line options can inject or override `[env]` variables.
 
+Copy-ready template: [`env.template.toml`](env.template.toml) — every `[env]` feature with commented example values; copy it to your application as `env.toml` and edit.
+
 ## How it works
 
 By default `Environment::load()` reads `env.toml` from the directory of the current executable and scans process arguments for `--env:<key>=<value>`. `--env:path=<dir>` selects another directory containing `env.toml`.

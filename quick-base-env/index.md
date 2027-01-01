@@ -25,6 +25,7 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`).
 - Load order: main file → imported files in listed order (deduplicated by canonical path) → CLI variables. Later files override earlier fields; tables merge field by field; arrays are replaced wholesale (`files` lists merge and deduplicate).
 - Placeholders are substituted once after merging: `${NAME}` reads the process environment, `${env.KEY}` reads an `[env]` variable, `${KEY:default}` falls back to `default` (may contain colons and nested placeholders), nested names such as `${${which}:111}` are supported, `$${` escapes a literal `${`. Substituted values are not rescanned.
 - CLI values override declared non-string slots with parsing to the TOML type (`integer`, `float`, `boolean`); parse failures return `TypeMismatch`.
+- Configuration template: [`env.template.toml`](env.template.toml) at the crate root covers `[env]`, placeholder forms, and `--env:` overrides with commented demo values. It is reference only and never loaded at runtime; copy it into an application as `env.toml`.
 
 ## Public API
 

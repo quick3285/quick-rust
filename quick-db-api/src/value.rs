@@ -1,4 +1,4 @@
-use crate::error::Error;
+use crate::error::MappingError;
 
 /// A dynamically typed SQL value used for bound parameters and row cells.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,26 +125,26 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 
 /// Converts a [`Value`] into a concrete Rust type.
 pub trait FromValue: Sized {
-    /// Performs the conversion, returning [`Error::TypeMismatch`] when the value
+    /// Performs the conversion, returning [`MappingError::TypeMismatch`] when the value
     /// does not represent this type.
-    fn from_value(value: Value) -> Result<Self, Error>;
+    fn from_value(value: Value) -> Result<Self, MappingError>;
 }
 
-fn type_mismatch(expected: &'static str, value: &Value) -> Error {
-    Error::TypeMismatch {
+fn type_mismatch(expected: &'static str, value: &Value) -> MappingError {
+    MappingError::TypeMismatch {
         expected,
         actual: value.kind(),
     }
 }
 
 impl FromValue for Value {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         Ok(value)
     }
 }
 
 impl FromValue for bool {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match value {
             Value::Bool(flag) => Ok(flag),
             Value::Int(0) | Value::Uint(0) => Ok(false),
@@ -158,7 +158,7 @@ macro_rules! impl_from_value_signed {
     ($($type:ty => $name:literal),+ $(,)?) => {
         $(
             impl FromValue for $type {
-                fn from_value(value: Value) -> Result<Self, Error> {
+                fn from_value(value: Value) -> Result<Self, MappingError> {
                     let number: i64 = match &value {
                         Value::Int(number) => *number,
                         Value::Uint(number) => match i64::try_from(*number) {
@@ -178,7 +178,7 @@ macro_rules! impl_from_value_unsigned {
     ($($type:ty => $name:literal),+ $(,)?) => {
         $(
             impl FromValue for $type {
-                fn from_value(value: Value) -> Result<Self, Error> {
+                fn from_value(value: Value) -> Result<Self, MappingError> {
                     let number: u64 = match &value {
                         Value::Uint(number) => *number,
                         Value::Int(number) => match u64::try_from(*number) {
@@ -198,7 +198,7 @@ impl_from_value_signed!(i8 => "i8", i16 => "i16", i32 => "i32", i64 => "i64");
 impl_from_value_unsigned!(u8 => "u8", u16 => "u16", u32 => "u32", u64 => "u64");
 
 impl FromValue for f64 {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match &value {
             Value::Float(number) => Ok(*number),
             Value::Int(number) => Ok(*number as f64),
@@ -209,7 +209,7 @@ impl FromValue for f64 {
 }
 
 impl FromValue for f32 {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match &value {
             Value::Float(number) => Ok(*number as f32),
             Value::Int(number) => Ok(*number as f32),
@@ -220,7 +220,7 @@ impl FromValue for f32 {
 }
 
 impl FromValue for String {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match value {
             Value::Text(text) => Ok(text),
             other => Err(type_mismatch("string", &other)),
@@ -229,7 +229,7 @@ impl FromValue for String {
 }
 
 impl FromValue for Vec<u8> {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match value {
             Value::Bytes(bytes) => Ok(bytes),
             other => Err(type_mismatch("bytes", &other)),
@@ -238,7 +238,7 @@ impl FromValue for Vec<u8> {
 }
 
 impl<T: FromValue> FromValue for Option<T> {
-    fn from_value(value: Value) -> Result<Self, Error> {
+    fn from_value(value: Value) -> Result<Self, MappingError> {
         match value {
             Value::Null => Ok(None),
             other => T::from_value(other).map(Some),
@@ -323,7 +323,7 @@ mod test {
     fn rejects_out_of_range_and_mismatched_values() -> Result<(), String> {
         if !matches!(
             i8::from_value(Value::Int(200)),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "i8",
                 actual: "int"
             })
@@ -332,7 +332,7 @@ mod test {
         }
         if !matches!(
             u8::from_value(Value::Int(-1)),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "u8",
                 actual: "int"
             })
@@ -341,7 +341,7 @@ mod test {
         }
         if !matches!(
             i64::from_value(Value::Uint(u64::MAX)),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "i64",
                 actual: "uint"
             })
@@ -350,7 +350,7 @@ mod test {
         }
         if !matches!(
             String::from_value(Value::Int(1)),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "string",
                 actual: "int"
             })
@@ -359,7 +359,7 @@ mod test {
         }
         if !matches!(
             bool::from_value(Value::Int(2)),
-            Err(Error::TypeMismatch {
+            Err(MappingError::TypeMismatch {
                 expected: "bool",
                 actual: "int"
             })

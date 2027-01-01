@@ -1,8 +1,8 @@
 //! `sqlx`-backed implementations of the `quick-db-api` backend traits.
 
 use quick_db_api::{
-    BoxFuture, ConnectionBackend, Dialect, Error, ExecuteResult, Fragment, OwnedRow, PoolBackend,
-    TransactionBackend, Value,
+    BoxFuture, ConnectionBackend, DatabaseError, Dialect, Error, ExecuteResult, Fragment, OwnedRow,
+    PoolBackend, TransactionBackend, Value,
 };
 use sqlx::mysql::{
     MySqlArguments, MySqlConnectOptions, MySqlConnection, MySqlPool, MySqlPoolOptions, MySqlRow,
@@ -11,12 +11,12 @@ use sqlx::mysql::{
 use sqlx::pool::PoolConnection;
 use sqlx::{Connection as _, MySql};
 
-use crate::config::{SourceConfig, SslMode};
+use crate::config::{ScopeConfig, SslMode};
 use crate::decode::decode_row;
 use crate::error::MysqlError;
 
-impl SourceConfig {
-    /// Builds `sqlx` connection options from this source's settings.
+impl ScopeConfig {
+    /// Builds `sqlx` connection options from this scope's settings.
     pub(crate) fn connect_options(&self) -> MySqlConnectOptions {
         let ssl_mode = match self.ssl_mode {
             SslMode::Disabled => MySqlSslMode::Disabled,
@@ -44,19 +44,22 @@ impl SourceConfig {
     }
 }
 
-/// Opens an `sqlx` MySQL pool for a resolved data source.
-pub(crate) async fn connect_pool(source: &SourceConfig, name: &str) -> Result<MySqlPool, Error> {
+/// Opens an `sqlx` MySQL pool for a resolved scope.
+pub(crate) async fn connect_pool(
+    config: &ScopeConfig,
+    scope: Option<&str>,
+) -> Result<MySqlPool, DatabaseError> {
     MySqlPoolOptions::new()
-        .max_connections(source.max_connections)
-        .min_connections(source.min_connections)
-        .acquire_timeout(source.acquire_timeout)
-        .idle_timeout(source.idle_timeout)
-        .max_lifetime(source.max_lifetime)
-        .connect_with(source.connect_options())
+        .max_connections(config.max_connections)
+        .min_connections(config.min_connections)
+        .acquire_timeout(config.acquire_timeout)
+        .idle_timeout(config.idle_timeout)
+        .max_lifetime(config.max_lifetime)
+        .connect_with(config.connect_options())
         .await
         .map_err(|error| {
-            Error::backend(MysqlError::Connect {
-                source: name.to_string(),
+            DatabaseError::backend(MysqlError::Connect {
+                scope: scope.map(str::to_string),
                 message: error.to_string(),
             })
         })
@@ -97,7 +100,7 @@ where
     })
 }
 
-async fn fetch_sql<'e, E>(executor: E, query: &Fragment) -> Result<Vec<OwnedRow>, Error>
+async fn query_raw_sql<'e, E>(executor: E, query: &Fragment) -> Result<Vec<OwnedRow>, Error>
 where
     E: sqlx::Executor<'e, Database = MySql>,
 {
@@ -107,7 +110,10 @@ where
         .fetch_all(executor)
         .await
         .map_err(Error::backend)?;
-    rows.iter().map(decode_row).collect()
+    rows.iter()
+        .map(decode_row)
+        .collect::<Result<Vec<OwnedRow>, DatabaseError>>()
+        .map_err(Error::from)
 }
 
 /// `PoolBackend` backed by an `sqlx::MySqlPool`.
@@ -130,20 +136,22 @@ impl PoolBackend for SqlxPool {
         Box::pin(async move { execute_sql(&self.pool, query).await })
     }
 
-    fn fetch_all<'a>(&'a self, query: &'a Fragment) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
-        Box::pin(async move { fetch_sql(&self.pool, query).await })
+    fn query_raw<'a>(&'a self, query: &'a Fragment) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
+        Box::pin(async move { query_raw_sql(&self.pool, query).await })
     }
 
-    fn acquire<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, Error>> {
+    fn acquire<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn ConnectionBackend>, DatabaseError>> {
         Box::pin(async move {
-            let connection = self.pool.acquire().await.map_err(Error::backend)?;
+            let connection = self.pool.acquire().await.map_err(DatabaseError::backend)?;
             Ok(Box::new(SqlxConnection { connection }) as Box<dyn ConnectionBackend>)
         })
     }
 
-    fn begin<'a>(&'a self) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>> {
+    fn begin_transaction<'a>(
+        &'a self,
+    ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>> {
         Box::pin(async move {
-            let transaction = self.pool.begin().await.map_err(Error::backend)?;
+            let transaction = self.pool.begin().await.map_err(DatabaseError::backend)?;
             Ok(Box::new(SqlxTransaction::new(transaction)) as Box<dyn TransactionBackend + 'a>)
         })
     }
@@ -166,16 +174,22 @@ impl ConnectionBackend for SqlxConnection {
         Box::pin(async move { execute_sql(&mut *self.connection, query).await })
     }
 
-    fn fetch_all<'a>(
+    fn query_raw<'a>(
         &'a mut self,
         query: &'a Fragment,
     ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
-        Box::pin(async move { fetch_sql(&mut *self.connection, query).await })
+        Box::pin(async move { query_raw_sql(&mut *self.connection, query).await })
     }
 
-    fn begin<'a>(&'a mut self) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, Error>> {
+    fn begin_transaction<'a>(
+        &'a mut self,
+    ) -> BoxFuture<'a, Result<Box<dyn TransactionBackend + 'a>, DatabaseError>> {
         Box::pin(async move {
-            let transaction = self.connection.begin().await.map_err(Error::backend)?;
+            let transaction = self
+                .connection
+                .begin()
+                .await
+                .map_err(DatabaseError::backend)?;
             Ok(Box::new(SqlxTransaction::new(transaction)) as Box<dyn TransactionBackend + 'a>)
         })
     }
@@ -194,10 +208,10 @@ impl<'c> SqlxTransaction<'c> {
         Self { inner: Some(inner) }
     }
 
-    fn connection(&mut self) -> Result<&mut MySqlConnection, Error> {
+    fn connection(&mut self) -> Result<&mut MySqlConnection, DatabaseError> {
         self.inner
             .as_deref_mut()
-            .ok_or_else(|| Error::backend(MysqlError::TransactionClosed))
+            .ok_or_else(|| DatabaseError::backend(MysqlError::TransactionClosed))
     }
 }
 
@@ -216,17 +230,17 @@ impl TransactionBackend for SqlxTransaction<'_> {
         })
     }
 
-    fn fetch_all<'a>(
+    fn query_raw<'a>(
         &'a mut self,
         query: &'a Fragment,
     ) -> BoxFuture<'a, Result<Vec<OwnedRow>, Error>> {
         Box::pin(async move {
             let connection = self.connection()?;
-            fetch_sql(connection, query).await
+            query_raw_sql(connection, query).await
         })
     }
 
-    fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+    fn commit<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
     where
         Self: 'a,
     {
@@ -235,12 +249,12 @@ impl TransactionBackend for SqlxTransaction<'_> {
             let transaction = this
                 .inner
                 .take()
-                .ok_or_else(|| Error::backend(MysqlError::TransactionClosed))?;
-            transaction.commit().await.map_err(Error::backend)
+                .ok_or_else(|| DatabaseError::backend(MysqlError::TransactionClosed))?;
+            transaction.commit().await.map_err(DatabaseError::backend)
         })
     }
 
-    fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), Error>>
+    fn rollback<'a>(self: Box<Self>) -> BoxFuture<'a, Result<(), DatabaseError>>
     where
         Self: 'a,
     {
@@ -249,8 +263,8 @@ impl TransactionBackend for SqlxTransaction<'_> {
             let transaction = this
                 .inner
                 .take()
-                .ok_or_else(|| Error::backend(MysqlError::TransactionClosed))?;
-            transaction.rollback().await.map_err(Error::backend)
+                .ok_or_else(|| DatabaseError::backend(MysqlError::TransactionClosed))?;
+            transaction.rollback().await.map_err(DatabaseError::backend)
         })
     }
 }
@@ -263,7 +277,7 @@ mod test {
     use crate::config::Config;
     use crate::test_support::{TempDir, ensure_eq};
 
-    fn source(contents: &str) -> Result<SourceConfig, String> {
+    fn scope(contents: &str) -> Result<ScopeConfig, String> {
         let dir = TempDir::new()?;
         dir.write("env.toml", contents)?;
         let env = Environment::builder()
@@ -273,13 +287,13 @@ mod test {
             .load()
             .map_err(|error| error.to_string())?;
         let config = Config::from_env(&env).map_err(|error| error.to_string())?;
-        let source = config.source("main").map_err(|error| error.to_string())?;
-        Ok(source.clone())
+        let scope = config.scope(None).map_err(|error| error.to_string())?;
+        Ok(scope.clone())
     }
 
     #[test]
-    fn connect_options_reflect_source_config() -> Result<(), String> {
-        let source = source(
+    fn connect_options_reflect_scope_config() -> Result<(), String> {
+        let scope = scope(
             r#"
 [mysql]
 host = "10.0.0.5"
@@ -291,7 +305,7 @@ charset = "utf8mb4"
 ssl_mode = "verify_identity"
 "#,
         )?;
-        let options = source.connect_options();
+        let options = scope.connect_options();
         ensure_eq(options.get_host(), "10.0.0.5")?;
         ensure_eq(options.get_port(), 3307)?;
         ensure_eq(options.get_username(), "app")?;
@@ -303,8 +317,8 @@ ssl_mode = "verify_identity"
 
     #[test]
     fn connect_options_omit_empty_database() -> Result<(), String> {
-        let source = source("[mysql]\nhost = \"127.0.0.1\"\n")?;
-        let options = source.connect_options();
+        let scope = scope("[mysql]\nhost = \"127.0.0.1\"\n")?;
+        let options = scope.connect_options();
         ensure_eq(options.get_database(), None)?;
         ensure_eq(options.get_socket(), None)?;
         ensure_eq(format!("{:?}", options.get_ssl_mode()), "Preferred")?;

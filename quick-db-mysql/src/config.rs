@@ -1,8 +1,8 @@
 //! Parsing of the `[mysql]` configuration section from `quick-base-env`.
 //!
-//! `[mysql]` itself is the default data source (also selectable as `main` or
-//! `default`). Any sub-table `[mysql.<name>]` defines an additional data source
-//! whose fields override the ones inherited from `[mysql]`.
+//! `[mysql]` itself is the default scope (`scope = None`). Any sub-table
+//! `[mysql.<scope>]` defines a named scope (`scope = Some("<scope>")`) whose
+//! fields override the ones inherited from `[mysql]`.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -13,7 +13,6 @@ use toml::Value;
 use crate::error::{MysqlError, config_error};
 
 const PREFIX: &str = "mysql";
-const DEFAULT_SOURCE_NAMES: [&str; 2] = ["main", "default"];
 const FIELD_NAMES: [&str; 13] = [
     "host",
     "port",
@@ -76,9 +75,9 @@ impl SslMode {
     }
 }
 
-/// Fully resolved settings for one MySQL data source.
+/// Fully resolved settings for one MySQL scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SourceConfig {
+pub(crate) struct ScopeConfig {
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) user: String,
@@ -94,7 +93,7 @@ pub(crate) struct SourceConfig {
     pub(crate) max_lifetime: Option<Duration>,
 }
 
-impl SourceConfig {
+impl ScopeConfig {
     fn defaults() -> Self {
         Self {
             host: DEFAULT_HOST.to_string(),
@@ -114,19 +113,19 @@ impl SourceConfig {
     }
 }
 
-/// Parsed `[mysql]` configuration: one default source plus named overrides.
+/// Parsed `[mysql]` configuration: one default scope plus named scopes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Config {
-    default: SourceConfig,
-    named: BTreeMap<String, SourceConfig>,
+    default: ScopeConfig,
+    named: BTreeMap<String, ScopeConfig>,
 }
 
 impl Config {
-    /// Reads `[mysql]` and its `[mysql.<name>]` sub-tables; every field has a default.
+    /// Reads `[mysql]` and its `[mysql.<scope>]` sub-tables; every field has a default.
     pub(crate) fn from_env(env: &Environment) -> Result<Self, MysqlError> {
         ensure_table(env, PREFIX)?;
 
-        let mut default = SourceConfig::defaults();
+        let mut default = ScopeConfig::defaults();
         apply_overrides(env, PREFIX, &mut default)?;
 
         let mut named = BTreeMap::new();
@@ -135,27 +134,27 @@ impl Config {
                 if !value.is_table() {
                     continue;
                 }
-                check_source_name(key)?;
+                check_scope_name(key)?;
                 let prefix = format!("{PREFIX}.{key}");
-                let mut source = default.clone();
-                apply_overrides(env, &prefix, &mut source)?;
-                named.insert(key.to_string(), source);
+                let mut scope = default.clone();
+                apply_overrides(env, &prefix, &mut scope)?;
+                named.insert(key.to_string(), scope);
             }
         }
 
         Ok(Self { default, named })
     }
 
-    /// Resolves a data source name: `main` / `default` select `[mysql]`, other
-    /// names select the merged `[mysql.<name>]` sub-table.
-    pub(crate) fn source(&self, name: &str) -> Result<&SourceConfig, MysqlError> {
-        if DEFAULT_SOURCE_NAMES.contains(&name) {
+    /// Resolves an optional scope: `None` selects the default `[mysql]`
+    /// scope, `Some(scope)` selects the merged `[mysql.<scope>]` sub-table.
+    pub(crate) fn scope(&self, scope: Option<&str>) -> Result<&ScopeConfig, MysqlError> {
+        let Some(name) = scope else {
             return Ok(&self.default);
-        }
+        };
         self.named
             .get(name)
-            .ok_or_else(|| MysqlError::UnknownSource {
-                name: name.to_string(),
+            .ok_or_else(|| MysqlError::UnknownScope {
+                scope: name.to_string(),
             })
     }
 }
@@ -167,21 +166,15 @@ fn ensure_table(env: &Environment, key: &str) -> Result<(), MysqlError> {
     }
 }
 
-fn check_source_name(name: &str) -> Result<(), MysqlError> {
+fn check_scope_name(name: &str) -> Result<(), MysqlError> {
     let key = format!("{PREFIX}.{name}");
     if name.is_empty() {
-        return Err(config_error(key, "expected a non-empty data source name"));
-    }
-    if DEFAULT_SOURCE_NAMES.contains(&name) {
-        return Err(config_error(
-            key,
-            "data source name is reserved for the `[mysql]` default source",
-        ));
+        return Err(config_error(key, "expected a non-empty scope name"));
     }
     if FIELD_NAMES.contains(&name) {
         return Err(config_error(
             key,
-            "data source name collides with a `[mysql]` field name",
+            "scope name collides with a `[mysql]` field name",
         ));
     }
     if !name
@@ -190,7 +183,7 @@ fn check_source_name(name: &str) -> Result<(), MysqlError> {
     {
         return Err(config_error(
             key,
-            "data source name may only contain letters, digits, `_`, and `-`",
+            "scope name may only contain letters, digits, `_`, and `-`",
         ));
     }
     Ok(())
@@ -199,12 +192,12 @@ fn check_source_name(name: &str) -> Result<(), MysqlError> {
 fn apply_overrides(
     env: &Environment,
     prefix: &str,
-    source: &mut SourceConfig,
+    scope: &mut ScopeConfig,
 ) -> Result<(), MysqlError> {
-    source.host = string_field(env, prefix, "host", &source.host)?;
+    scope.host = string_field(env, prefix, "host", &scope.host)?;
     let port_key = field_key(prefix, "port");
-    let port = integer_field(env, prefix, "port", i64::from(source.port))?;
-    source.port = match u16::try_from(port) {
+    let port = integer_field(env, prefix, "port", i64::from(scope.port))?;
+    scope.port = match u16::try_from(port) {
         Ok(port) if port > 0 => port,
         _ => {
             return Err(config_error(
@@ -214,20 +207,20 @@ fn apply_overrides(
         }
     };
 
-    source.user = string_field(env, prefix, "user", &source.user)?;
-    source.password = string_field(env, prefix, "password", &source.password)?;
-    source.database = string_field(env, prefix, "database", &source.database)?;
+    scope.user = string_field(env, prefix, "user", &scope.user)?;
+    scope.password = string_field(env, prefix, "password", &scope.password)?;
+    scope.database = string_field(env, prefix, "database", &scope.database)?;
     if let Some(charset) = optional_string_field(env, prefix, "charset")? {
-        source.charset = Some(charset);
+        scope.charset = Some(charset);
     }
     if let Some(socket) = optional_string_field(env, prefix, "socket")? {
-        source.socket = Some(socket);
+        scope.socket = Some(socket);
     }
 
     let ssl_mode_key = field_key(prefix, "ssl_mode");
     if env.get(&ssl_mode_key).is_some() {
-        let text = string_field(env, prefix, "ssl_mode", source.ssl_mode.as_str())?;
-        source.ssl_mode = SslMode::parse(&text).ok_or_else(|| {
+        let text = string_field(env, prefix, "ssl_mode", scope.ssl_mode.as_str())?;
+        scope.ssl_mode = SslMode::parse(&text).ok_or_else(|| {
             config_error(
                 &ssl_mode_key,
                 format!(
@@ -242,9 +235,9 @@ fn apply_overrides(
         env,
         prefix,
         "max_connections",
-        i64::from(source.max_connections),
+        i64::from(scope.max_connections),
     )?;
-    source.max_connections = match u32::try_from(max_connections) {
+    scope.max_connections = match u32::try_from(max_connections) {
         Ok(max) if max > 0 => max,
         _ => return Err(config_error(&max_key, "expected a positive integer")),
     };
@@ -254,11 +247,11 @@ fn apply_overrides(
         env,
         prefix,
         "min_connections",
-        i64::from(source.min_connections),
+        i64::from(scope.min_connections),
     )?;
-    source.min_connections = u32::try_from(min_connections)
+    scope.min_connections = u32::try_from(min_connections)
         .map_err(|_| config_error(&min_key, "expected a non-negative integer"))?;
-    if source.min_connections > source.max_connections {
+    if scope.min_connections > scope.max_connections {
         return Err(config_error(&min_key, "must not exceed max_connections"));
     }
 
@@ -268,26 +261,26 @@ fn apply_overrides(
         if duration.is_zero() {
             return Err(config_error(&acquire_key, "expected a positive duration"));
         }
-        source.acquire_timeout = duration;
+        scope.acquire_timeout = duration;
     }
     let idle_key = field_key(prefix, "idle_timeout");
     if let Some(value) = env.get(&idle_key) {
         let duration = parse_duration(value, &idle_key)?;
-        source.idle_timeout = (!duration.is_zero()).then_some(duration);
+        scope.idle_timeout = (!duration.is_zero()).then_some(duration);
     }
     let lifetime_key = field_key(prefix, "max_lifetime");
     if let Some(value) = env.get(&lifetime_key) {
         let duration = parse_duration(value, &lifetime_key)?;
-        source.max_lifetime = (!duration.is_zero()).then_some(duration);
+        scope.max_lifetime = (!duration.is_zero()).then_some(duration);
     }
 
-    if source.host.trim().is_empty() {
+    if scope.host.trim().is_empty() {
         return Err(config_error(
             field_key(prefix, "host"),
             "expected a non-empty host",
         ));
     }
-    if source.user.trim().is_empty() {
+    if scope.user.trim().is_empty() {
         return Err(config_error(
             field_key(prefix, "user"),
             "expected a non-empty user",
@@ -421,26 +414,25 @@ mod test {
     #[test]
     fn applies_defaults_without_mysql_section() -> Result<(), String> {
         let config = parse("[env]\nname = \"test\"\n")?;
-        let source = ok(config.source("main"))?;
-        ensure_eq(source.host.as_str(), "127.0.0.1")?;
-        ensure_eq(source.port, 3306)?;
-        ensure_eq(source.user.as_str(), "root")?;
-        ensure_eq(source.password.as_str(), "")?;
-        ensure_eq(source.database.as_str(), "")?;
-        ensure_eq(source.charset.clone(), None)?;
-        ensure_eq(source.socket.clone(), None)?;
-        ensure_eq(source.ssl_mode, SslMode::Preferred)?;
-        ensure_eq(source.max_connections, 10)?;
-        ensure_eq(source.min_connections, 0)?;
-        ensure_eq(source.acquire_timeout, Duration::from_secs(30))?;
-        ensure_eq(source.idle_timeout, Some(Duration::from_secs(600)))?;
-        ensure_eq(source.max_lifetime, Some(Duration::from_secs(1800)))?;
-        ensure_eq(config.source("default").map_err(|e| e.to_string())?, source)?;
+        let scope = ok(config.scope(None))?;
+        ensure_eq(scope.host.as_str(), "127.0.0.1")?;
+        ensure_eq(scope.port, 3306)?;
+        ensure_eq(scope.user.as_str(), "root")?;
+        ensure_eq(scope.password.as_str(), "")?;
+        ensure_eq(scope.database.as_str(), "")?;
+        ensure_eq(scope.charset.clone(), None)?;
+        ensure_eq(scope.socket.clone(), None)?;
+        ensure_eq(scope.ssl_mode, SslMode::Preferred)?;
+        ensure_eq(scope.max_connections, 10)?;
+        ensure_eq(scope.min_connections, 0)?;
+        ensure_eq(scope.acquire_timeout, Duration::from_secs(30))?;
+        ensure_eq(scope.idle_timeout, Some(Duration::from_secs(600)))?;
+        ensure_eq(scope.max_lifetime, Some(Duration::from_secs(1800)))?;
         if !matches!(
-            config.source("missing"),
-            Err(MysqlError::UnknownSource { ref name }) if name == "missing"
+            config.scope(Some("missing")),
+            Err(MysqlError::UnknownScope { ref scope }) if scope == "missing"
         ) {
-            return Err("expected UnknownSource".to_string());
+            return Err("expected UnknownScope".to_string());
         }
         Ok(())
     }
@@ -465,20 +457,20 @@ idle_timeout = "2m"
 max_lifetime = "1h"
 "#,
         )?;
-        let source = ok(config.source("main"))?;
-        ensure_eq(source.host.as_str(), "10.0.0.5")?;
-        ensure_eq(source.port, 3307)?;
-        ensure_eq(source.user.as_str(), "app")?;
-        ensure_eq(source.password.as_str(), "secret")?;
-        ensure_eq(source.database.as_str(), "news")?;
-        ensure_eq(source.charset.clone(), Some("utf8mb4".to_string()))?;
-        ensure_eq(source.socket.clone(), Some("/tmp/mysql.sock".to_string()))?;
-        ensure_eq(source.ssl_mode, SslMode::VerifyIdentity)?;
-        ensure_eq(source.max_connections, 20)?;
-        ensure_eq(source.min_connections, 2)?;
-        ensure_eq(source.acquire_timeout, Duration::from_secs(5))?;
-        ensure_eq(source.idle_timeout, Some(Duration::from_secs(120)))?;
-        ensure_eq(source.max_lifetime, Some(Duration::from_secs(3600)))?;
+        let scope = ok(config.scope(None))?;
+        ensure_eq(scope.host.as_str(), "10.0.0.5")?;
+        ensure_eq(scope.port, 3307)?;
+        ensure_eq(scope.user.as_str(), "app")?;
+        ensure_eq(scope.password.as_str(), "secret")?;
+        ensure_eq(scope.database.as_str(), "news")?;
+        ensure_eq(scope.charset.clone(), Some("utf8mb4".to_string()))?;
+        ensure_eq(scope.socket.clone(), Some("/tmp/mysql.sock".to_string()))?;
+        ensure_eq(scope.ssl_mode, SslMode::VerifyIdentity)?;
+        ensure_eq(scope.max_connections, 20)?;
+        ensure_eq(scope.min_connections, 2)?;
+        ensure_eq(scope.acquire_timeout, Duration::from_secs(5))?;
+        ensure_eq(scope.idle_timeout, Some(Duration::from_secs(120)))?;
+        ensure_eq(scope.max_lifetime, Some(Duration::from_secs(3600)))?;
         Ok(())
     }
 
@@ -493,11 +485,11 @@ idle_timeout = 0
 max_lifetime = "0s"
 "#,
         )?;
-        let source = ok(config.source("main"))?;
-        ensure_eq(source.port, 3308)?;
-        ensure_eq(source.acquire_timeout, Duration::from_secs(15))?;
-        ensure_eq(source.idle_timeout, None)?;
-        ensure_eq(source.max_lifetime, None)?;
+        let scope = ok(config.scope(None))?;
+        ensure_eq(scope.port, 3308)?;
+        ensure_eq(scope.acquire_timeout, Duration::from_secs(15))?;
+        ensure_eq(scope.idle_timeout, None)?;
+        ensure_eq(scope.max_lifetime, None)?;
 
         let config = parse(
             r#"
@@ -505,13 +497,13 @@ max_lifetime = "0s"
 acquire_timeout = "750ms"
 "#,
         )?;
-        let source = ok(config.source("main"))?;
-        ensure_eq(source.acquire_timeout, Duration::from_millis(750))?;
+        let scope = ok(config.scope(None))?;
+        ensure_eq(scope.acquire_timeout, Duration::from_millis(750))?;
         Ok(())
     }
 
     #[test]
-    fn named_sources_inherit_base_and_override_fields() -> Result<(), String> {
+    fn named_scopes_inherit_base_and_override_fields() -> Result<(), String> {
         let config = parse(
             r#"
 [mysql]
@@ -532,11 +524,11 @@ idle_timeout = 0
 "#,
         )?;
 
-        let main = ok(config.source("main"))?;
-        ensure_eq(main.database.as_str(), "main_db")?;
-        ensure_eq(main.max_connections, 10)?;
+        let default_scope = ok(config.scope(None))?;
+        ensure_eq(default_scope.database.as_str(), "main_db")?;
+        ensure_eq(default_scope.max_connections, 10)?;
 
-        let analytics = ok(config.source("analytics"))?;
+        let analytics = ok(config.scope(Some("analytics")))?;
         ensure_eq(analytics.host.as_str(), "10.0.0.5")?;
         ensure_eq(analytics.port, 3307)?;
         ensure_eq(analytics.user.as_str(), "app")?;
@@ -545,7 +537,7 @@ idle_timeout = 0
         ensure_eq(analytics.max_connections, 4)?;
         ensure_eq(analytics.min_connections, 0)?;
 
-        let reporting = ok(config.source("reporting"))?;
+        let reporting = ok(config.scope(Some("reporting")))?;
         ensure_eq(reporting.user.as_str(), "reader")?;
         ensure_eq(reporting.database.as_str(), "main_db")?;
         ensure_eq(reporting.idle_timeout, None)?;
@@ -575,7 +567,6 @@ idle_timeout = 0
             ("[mysql]\nuser = \"\"\n", "mysql.user"),
             ("[mysql]\ncharset = \"\"\n", "mysql.charset"),
             ("mysql = 5\n", "mysql"),
-            ("[mysql.main]\ndatabase = \"x\"\n", "mysql.main"),
             ("[mysql.port]\ndatabase = \"x\"\n", "mysql.port"),
             ("[mysql.\"bad name\"]\ndatabase = \"x\"\n", "mysql.bad name"),
         ];

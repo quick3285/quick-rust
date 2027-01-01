@@ -31,6 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Configuration
 
+A fully commented, copy-ready template is [`env.template.toml`](env.template.toml); the block below shows the same fields.
+
 ```toml
 [tracing]
 level = "info"
