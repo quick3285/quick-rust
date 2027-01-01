@@ -13,11 +13,12 @@ members = [
   "quick-util-str",
   "quick-util-time",
   "quick-util-uuid",
-  "example",
   "example/example-db-api",
+  "tool/enctool",
 ]
-# Members are added as crates are created: each crate lives at the repository root
-# in a directory named exactly like its Cargo package name.
+# Members are added as crates are created: library crates live at the repository root
+# in a directory named exactly like its Cargo package name; CLI tools live under
+# `tool/<package>`.
 
 [workspace.package]
 version = "0.1.0"

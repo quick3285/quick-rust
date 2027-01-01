@@ -7,7 +7,8 @@ use toml::Value;
 use crate::error::EnvError;
 use crate::loader::EnvironmentBuilder;
 
-/// Loaded environment configuration: merged TOML tables with placeholders resolved.
+/// Loaded environment configuration: merged TOML tables with `@enc(...)`
+/// values decrypted and placeholders resolved.
 #[derive(Debug, Clone)]
 pub struct Environment {
     config: toml::Table,
@@ -25,6 +26,7 @@ impl Environment {
     }
 
     /// Loads `env.toml` from the executable directory, scanning process arguments for `--env:` options.
+    /// `@enc(...)` values are decrypted automatically with the key configured in `[env]`.
     pub fn load() -> Result<Self, EnvError> {
         EnvironmentBuilder::new().load()
     }

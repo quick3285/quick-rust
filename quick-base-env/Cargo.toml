@@ -4,4 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+quick-util-encode = { path = "../quick-util-encode", version = "0.1.0" }
+quick-util-encrypt = { path = "../quick-util-encrypt", version = "0.1.0" }
 toml = "1.2.3"

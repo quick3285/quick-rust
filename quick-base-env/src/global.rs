@@ -11,7 +11,8 @@ static GLOBAL: OnceLock<Environment> = OnceLock::new();
 ///
 /// Call this once at the start of `main` before using [`global`]. The first
 /// call behaves like [`Environment::load`]: it reads `env.toml` from the
-/// executable directory and scans process arguments for `--env:` options.
+/// executable directory, scans process arguments for `--env:` options, and
+/// decrypts `@enc(...)` values with the key configured in `[env]`.
 /// Calling `init` again returns the installed configuration without reloading.
 pub fn init() -> Result<&'static Environment, EnvError> {
     if let Some(environment) = GLOBAL.get() {

@@ -12,6 +12,18 @@
 //! (later overrides earlier field by field) and placeholders are substituted
 //! once after merging.
 //!
+//! String values written as `@enc(...)` are decrypted before placeholders are
+//! substituted. The forms are `@enc(ciphertext)`, `@enc(ciphertext, type)`,
+//! and `@enc(ciphertext, type:key)`, with whitespace around arguments
+//! ignored; types are `aes-gcm` (default), `aes-cbc`, and `rsa` (RSA-OAEP
+//! with SHA-256). The default key comes from `[env].keyFile` (higher
+//! priority) or `[env].key`, falling back to the built-in short key
+//! `quickkey1234567`. AES keys may be a full 32-byte key (64 hex characters,
+//! Base64, or 32 raw bytes in a key file) — recommended for real secrets and
+//! compatible with standard AES-256 keys — or a short text of at most 32 bytes
+//! padded at the end with ASCII spaces as a convenience/obfuscation fallback;
+//! `rsa` requires a PEM private key.
+//!
 //! Two access styles are available: explicit loading with [`Environment::load`]
 //! or [`Environment::builder`], and the process-wide singleton. The singleton
 //! must be installed once at the start of `main` with [`init`] (or
@@ -21,6 +33,7 @@
 #![deny(missing_docs)]
 
 mod cli;
+mod crypto;
 mod environment;
 mod error;
 mod global;

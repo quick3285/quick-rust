@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use toml::Value;
 
 use crate::cli;
+use crate::crypto;
 use crate::environment::Environment;
 use crate::error::EnvError;
 use crate::placeholder::{Resolver, substitute_value};
@@ -165,7 +166,9 @@ fn load(
         merged.insert(ENV_SECTION.to_string(), Value::Table(merged_env.clone()));
     }
 
-    let mut resolver = Resolver::new(&merged_env, &os_env);
+    crypto::decrypt_encrypted_values(&mut merged, &base_dir)?;
+    let resolved_env = env_section(&merged, &main_path)?;
+    let mut resolver = Resolver::new(&resolved_env, &os_env);
     for (_, value) in merged.iter_mut() {
         substitute_value(&mut resolver, value)?;
     }
@@ -469,14 +472,61 @@ fn merge_table(target: &mut toml::Table, incoming: toml::Table) {
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::crypto::DEFAULT_KEY_TEXT;
     use crate::test_support::{TempDir, ensure_eq, ok};
+    use quick_util_encode::{base64_encode, hex_decode};
+    use quick_util_encrypt::{aes256_cbc_encrypt, aes256_gcm_encrypt, generate_rsa_keypair};
+
+    const TEST_KEY: &str = "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f";
+
+    fn default_key_bytes() -> [u8; 32] {
+        let mut key = [b' '; 32];
+        key[..DEFAULT_KEY_TEXT.len()].copy_from_slice(DEFAULT_KEY_TEXT.as_bytes());
+        key
+    }
+
+    fn short_key_bytes(text: &str) -> [u8; 32] {
+        let mut key = [b' '; 32];
+        key[..text.len()].copy_from_slice(text.as_bytes());
+        key
+    }
 
     fn load_in(dir: &TempDir, args: &[&str]) -> Result<Environment, EnvError> {
+        load_with_env(dir, args, &[])
+    }
+
+    fn load_with_env(
+        dir: &TempDir,
+        args: &[&str],
+        os_env: &[(&str, &str)],
+    ) -> Result<Environment, EnvError> {
         EnvironmentBuilder::new()
             .path(dir.path())
             .args(args.iter().map(|item| item.to_string()))
-            .os_env(Vec::<(String, String)>::new())
+            .os_env(
+                os_env
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.to_string())),
+            )
             .load()
+    }
+
+    fn aes_gcm_payload(key: &str, plaintext: &str) -> Result<String, String> {
+        let bytes = hex_decode(key).map_err(|error| error.to_string())?;
+        aes_gcm_payload_bytes(&bytes, plaintext)
+    }
+
+    fn aes_gcm_payload_bytes(key: &[u8], plaintext: &str) -> Result<String, String> {
+        let sealed = aes256_gcm_encrypt(key, plaintext.as_bytes(), &[])
+            .map_err(|error| error.to_string())?;
+        Ok(base64_encode(&sealed))
+    }
+
+    fn aes_gcm_field(key: &str, plaintext: &str) -> Result<String, String> {
+        Ok(format!(
+            "@enc({}, aes-gcm)",
+            aes_gcm_payload(key, plaintext)?
+        ))
     }
 
     fn load_ok(dir: &TempDir, args: &[&str]) -> Result<Environment, String> {
@@ -730,6 +780,317 @@ greeting = "hello ${env.name}"
         match load_in(&dir, &[]) {
             Err(EnvError::FileNotFound { .. }) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decrypts_values_before_placeholders() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "s3cr3t")?;
+        dir.write(
+            "env.toml",
+            &format!(
+                r#"
+[env]
+key = "{TEST_KEY}"
+password = "{cipher}"
+
+[db]
+password = "{cipher}"
+list = ["{cipher}"]
+
+[app]
+url = "mysql://user:${{env.password}}@db/app"
+"#
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("env.password"))?, "s3cr3t")?;
+        ensure_eq(ok(env.get_string("db.password"))?, "s3cr3t")?;
+        ensure_eq(ok(env.get_string("app.url"))?, "mysql://user:s3cr3t@db/app")?;
+        ensure_eq(
+            env.get("db.list"),
+            Some(&Value::Array(vec![Value::String("s3cr3t".to_string())])),
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn supports_default_form_and_whitespace() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let payload = aes_gcm_payload(TEST_KEY, "short")?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\npassword = \"  @enc( {payload} )  \"\n\n[db]\ntoken = \"@enc ( {payload} , aes-gcm )\"\n"
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("env.password"))?, "short")?;
+        ensure_eq(ok(env.get_string("db.token"))?, "short")?;
+        Ok(())
+    }
+
+    #[test]
+    fn decrypts_cli_overrides_with_default_scheme() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let key_bytes = hex_decode(TEST_KEY).map_err(|error| error.to_string())?;
+        let port_sealed =
+            aes256_gcm_encrypt(&key_bytes, b"9090", &[]).map_err(|error| error.to_string())?;
+        let port_arg = format!("--env:port=@enc({})", base64_encode(&port_sealed));
+        let password = aes_gcm_field(TEST_KEY, "changed")?;
+        let password_arg = format!("--env:password={password}");
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{TEST_KEY}\"\nport = 8080\npassword = \"old\"\n"),
+        )?;
+        let env = load_ok(&dir, &[port_arg.as_str(), password_arg.as_str()])?;
+        ensure_eq(ok(env.get_i64("env.port"))?, 9090)?;
+        ensure_eq(ok(env.get_string("env.password"))?, "changed")?;
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_key_from_env_config() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "from-key")?;
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "from-key")?;
+
+        let wrong_key = "ff".repeat(32);
+        dir.write("env.key", TEST_KEY)?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{wrong_key}\"\nkeyFile = \"env.key\"\n\n[db]\npassword = \"{cipher}\"\n"
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "from-key")?;
+        Ok(())
+    }
+
+    #[test]
+    fn field_key_overrides_env_key() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let payload = aes_gcm_payload(TEST_KEY, "field")?;
+        let field = format!("@enc({payload}, aes-gcm:{TEST_KEY})");
+        let default_type_field = format!("@enc({payload}, :{TEST_KEY})");
+        let wrong_key = "ff".repeat(32);
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{wrong_key}\"\n\n[db]\npassword = \"{field}\"\ntoken = \"{default_type_field}\"\n"
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "field")?;
+        ensure_eq(ok(env.get_string("db.token"))?, "field")?;
+        Ok(())
+    }
+
+    #[test]
+    fn uses_builtin_default_key_when_no_key_is_configured() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let payload = aes_gcm_payload_bytes(&default_key_bytes(), "default")?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[db]\npassword = \"@enc({payload})\"\ntoken = \"@enc({payload}, aes-gcm)\"\n"
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "default")?;
+        ensure_eq(ok(env.get_string("db.token"))?, "default")?;
+        Ok(())
+    }
+
+    #[test]
+    fn pads_short_keys_with_spaces() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let payload = aes_gcm_payload_bytes(&short_key_bytes("abc"), "short")?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"abc\"\n\n[db]\npassword = \"@enc({payload})\"\ntoken = \"@enc({payload}, aes-gcm:abc)\"\n\n[file]\nsecret = \"@enc({payload})\"\n"
+            ),
+        )?;
+        dir.write("short.key", "abc\n")?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "short")?;
+        ensure_eq(ok(env.get_string("db.token"))?, "short")?;
+        // `[file].secret` still uses the `[env].key` short key.
+        ensure_eq(ok(env.get_string("file.secret"))?, "short")?;
+
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkeyFile = \"short.key\"\n\n[db]\npassword = \"@enc({payload})\"\n"),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "short")?;
+
+        let too_long = "x".repeat(33);
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{too_long}\"\n\n[db]\npassword = \"@enc({payload})\"\n"),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidKey { .. }) => {}
+            other => return Err(format!("expected InvalidKey, got {other:?}")),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn lazily_ignores_key_sources_without_encrypted_values() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        dir.write(
+            "env.toml",
+            "[env]\nkey = \"not-a-key\"\nkeyFile = \"missing.key\"\n\n[db]\npassword = \"plain\"\n",
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "plain")?;
+        Ok(())
+    }
+
+    #[test]
+    fn supports_aes_cbc_scheme() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let key_bytes = hex_decode(TEST_KEY).map_err(|error| error.to_string())?;
+        let sealed =
+            aes256_cbc_encrypt(&key_bytes, b"cbc secret").map_err(|error| error.to_string())?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"@enc({}, aes-cbc)\"\n",
+                base64_encode(&sealed)
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "cbc secret")?;
+        Ok(())
+    }
+
+    #[test]
+    fn supports_rsa_scheme() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let (private, public) = generate_rsa_keypair(1024).map_err(|error| error.to_string())?;
+        let private_pem = private.to_pem().map_err(|error| error.to_string())?;
+        let sealed = public
+            .oaep_encrypt(b"rsa secret")
+            .map_err(|error| error.to_string())?;
+        dir.write("private.pem", &private_pem)?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkeyFile = \"private.pem\"\n\n[db]\npassword = \"@enc({}, rsa)\"\n",
+                base64_encode(&sealed)
+            ),
+        )?;
+        let env = load_ok(&dir, &[])?;
+        ensure_eq(ok(env.get_string("db.password"))?, "rsa secret")?;
+        Ok(())
+    }
+
+    #[test]
+    fn reports_key_and_decryption_errors() -> Result<(), String> {
+        let dir = TempDir::new()?;
+        let cipher = aes_gcm_field(TEST_KEY, "secret")?;
+
+        // No key configured: the built-in default key does not match.
+        dir.write("env.toml", &format!("[db]\npassword = \"{cipher}\"\n"))?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
+            other => return Err(format!("expected DecryptionFailed, got {other:?}")),
+        }
+
+        let too_long = "k".repeat(33);
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{too_long}\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidKey { .. }) => {}
+            other => return Err(format!("expected InvalidKey, got {other:?}")),
+        }
+
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkeyFile = \"missing.key\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::FileNotFound { .. }) => {}
+            other => return Err(format!("expected FileNotFound, got {other:?}")),
+        }
+
+        let wrong_key = "ff".repeat(32);
+        dir.write(
+            "env.toml",
+            &format!("[env]\nkey = \"{wrong_key}\"\n\n[db]\npassword = \"{cipher}\"\n"),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
+            other => return Err(format!("expected DecryptionFailed, got {other:?}")),
+        }
+
+        let payload = aes_gcm_payload(TEST_KEY, "secret")?;
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"@enc({payload}, rot13)\"\n"
+            ),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+                ensure_eq(key.as_str(), "db.password")?;
+            }
+            other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),
+        }
+
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"@enc(not base64!, aes-gcm)\"\n"
+            ),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+                ensure_eq(key.as_str(), "db.password")?;
+            }
+            other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),
+        }
+
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"@enc({payload}, aes-gcm:{too_long})\"\n"
+            ),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidKey { message }) => {
+                if !message.contains("db.password") {
+                    return Err(format!("expected path in message, got {message}"));
+                }
+            }
+            other => return Err(format!("expected InvalidKey, got {other:?}")),
+        }
+
+        dir.write(
+            "env.toml",
+            &format!(
+                "[env]\nkey = \"{TEST_KEY}\"\n\n[db]\npassword = \"@enc({payload}, aes-gcm:{TEST_KEY}, extra)\"\n"
+            ),
+        )?;
+        match load_in(&dir, &[]) {
+            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+                ensure_eq(key.as_str(), "db.password")?;
+            }
+            other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),
         }
         Ok(())
     }

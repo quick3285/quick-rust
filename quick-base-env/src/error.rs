@@ -76,6 +76,25 @@ pub enum EnvError {
     },
     /// Placeholder nesting or context variable chaining is too deep.
     PlaceholderTooDeep,
+    /// The decryption key cannot be read, parsed, or used for a scheme.
+    InvalidKey {
+        /// Description of the problem; never contains key material.
+        message: String,
+    },
+    /// A `@enc(...)` value is malformed or uses an unsupported scheme.
+    InvalidEncryptedValue {
+        /// Dotted key path of the offending value.
+        key: String,
+        /// Description of the problem.
+        message: String,
+    },
+    /// Decrypting a `@enc(...)` value failed.
+    DecryptionFailed {
+        /// Dotted key path of the offending value.
+        key: String,
+        /// Underlying failure message.
+        message: String,
+    },
     /// The process-wide configuration has already been installed.
     GlobalAlreadyInitialized,
 }
@@ -130,6 +149,13 @@ impl fmt::Display for EnvError {
                 write!(formatter, "placeholder variable {name} is not a scalar")
             }
             Self::PlaceholderTooDeep => formatter.write_str("placeholder nesting is too deep"),
+            Self::InvalidKey { message } => write!(formatter, "invalid decryption key: {message}"),
+            Self::InvalidEncryptedValue { key, message } => {
+                write!(formatter, "invalid encrypted value at {key}: {message}")
+            }
+            Self::DecryptionFailed { key, message } => {
+                write!(formatter, "failed to decrypt {key}: {message}")
+            }
             Self::GlobalAlreadyInitialized => {
                 formatter.write_str("environment configuration is already initialized globally")
             }

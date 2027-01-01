@@ -1,0 +1,14 @@
+[package]
+name = "enctool"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "enctool"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+quick-util-encode = { path = "../../quick-util-encode" }
+quick-util-encrypt = { path = "../../quick-util-encrypt" }
