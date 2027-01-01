@@ -13,11 +13,13 @@ All crates live directly at the repository root in directories named exactly lik
 | [`quick-base-tracing`](quick-base-tracing/README.md) | `quick-base-tracing/` | Text logging initialization from the `[tracing]` section of `quick-base-env`: console / file / both outputs, filtering, timestamp format, and time- or size-based rotation |
 | [`quick-db-mysql`](quick-db-mysql/README.md) | `quick-db-mysql/` | MySQL driver for `quick-db-api`: reads `[mysql]` (default scope) and named `[mysql.<scope>]` scopes, registers the `"mysql"` driver in `init()`, and implements the backend traits over `sqlx` |
 | [`quick-db-postgres`](quick-db-postgres/README.md) | `quick-db-postgres/` | PostgreSQL driver for `quick-db-api`: reads `[postgres]` (default scope) and named `[postgres.<scope>]` scopes, registers the `"postgres"` driver in `init()`, and implements the backend traits over `sqlx` |
-| [`quick-util`](quick-util/README.md) | `quick-util/` | Aggregate crate re-exporting the four `quick-util-*` crates as modules |
+| [`quick-util`](quick-util/README.md) | `quick-util/` | Aggregate crate re-exporting the five `quick-util-*` crates as modules |
 | [`quick-util-encode`](quick-util-encode/README.md) | `quick-util-encode/` | Base64, hex, URL percent encoding, HTML escaping |
+| [`quick-util-encrypt`](quick-util-encrypt/README.md) | `quick-util-encrypt/` | Hashing (MD5, SHA-1, SHA-256, SHA-512), HMAC, AES-GCM / AES-CBC, RSA (OAEP, PKCS#1 v1.5, PSS, PEM in memory), random bytes |
 | [`quick-util-path`](quick-util-path/README.md) | `quick-util-path/` | Pure string path normalization, joining, containment checks (no file system access) |
-| [`quick-util-str`](quick-util-str/README.md) | `quick-util-str/` | String width, truncation, masking, case conversion, whitespace, splitting, joining, formatting |
+| [`quick-util-str`](quick-util-str/README.md) | `quick-util-str/` | String width, truncation, masking, case conversion, whitespace, splitting, joining, formatting, random strings |
 | [`quick-util-time`](quick-util-time/README.md) | `quick-util-time/` | UTC time, Unix timestamps, RFC 3339, pattern formats, durations |
+| [`quick-util-uuid`](quick-util-uuid/README.md) | `quick-util-uuid/` | Random, time-ordered, and name-based UUID generation with validation/normalization helpers |
 | [`example`](example/) | `example/` | Runnable example: `quick-base-env` configuration, `quick-base-tracing` logging, a paginated `t_user` query, and transaction commit / rollback demos through `quick-db-api` and `quick-db-mysql` |
 | `example-db-api` | `example/example-db-api/` | Runnable database example inside `example/`, with the same `t_user` query and transaction demo under its own package name |
 

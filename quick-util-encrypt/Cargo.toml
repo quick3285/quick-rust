@@ -1,0 +1,19 @@
+[package]
+name = "quick-util-encrypt"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+aes = "0.9.4"
+aes-gcm = "0.11.1"
+cbc = { version = "0.2.1", features = ["alloc"] }
+getrandom = { version = "0.4.4", features = ["sys_rng"] }
+hmac = "0.13.0"
+md-5 = "0.11.0"
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+
+[dev-dependencies]
+quick-util-encode = { path = "../quick-util-encode" }

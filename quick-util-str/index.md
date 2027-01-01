@@ -2,7 +2,7 @@
 
 Crate: `quick-util-str`  
 Role: stateless string utilities for server-side development.  
-Conventions: all functions are total (no panics), exported at the crate root, and return documented fallbacks on edge cases. Case conversion is ASCII-only.
+Conventions: exported at the crate root. String helpers are total (no panics) and return documented fallbacks on edge cases. `random` / `random_digit` are infallible pseudo-random; `secure_random` / `secure_random_digit` read the OS random source and return `RandomError` when it is unavailable. Case conversion is ASCII-only.
 
 ## Source layout
 
@@ -14,6 +14,7 @@ Conventions: all functions are total (no panics), exported at the crate root, an
 | `src/format.rs` | Placeholder replacement, thousands separators, byte-size formatting |
 | `src/join.rs` | Joining, prefix/suffix helpers, ASCII case-insensitive checks |
 | `src/mask.rs` | Masking sensitive text |
+| `src/random.rs` | Pseudo-random strings (`random` / `random_digit`) and OS-random strings (`secure_random` / `secure_random_digit`, `RandomError`) |
 | `src/split.rs` | Splitting helpers returning `Vec<&str>` |
 | `src/truncate.rs` | Character-safe and width-aware truncation |
 | `src/whitespace.rs` | Trimming, invisible-character cleanup, blank-line cleanup |
@@ -78,6 +79,15 @@ ASCII-only: non-ASCII characters are left unchanged and lengths never change.
 | `mask_all(value)` | Replace every character with `*` |
 | `mask_all_with(value, mask_char)` | Replace every character with custom mask character |
 | `mask_by_width(value, keep_start_width, keep_end_width)` | Mask by display-width columns |
+
+### random
+
+| Function | Purpose |
+| --- | --- |
+| `random(len) -> String` | `len` pseudo-random ASCII alphanumeric chars (`A-Z`, `a-z`, `0-9`); infallible, not for secrets |
+| `random_digit(len) -> String` | `len` pseudo-random ASCII digits (`0-9`); infallible, not for secrets |
+| `secure_random(len) -> Result<String, RandomError>` | `len` OS-random ASCII alphanumeric chars (`A-Z`, `a-z`, `0-9`) |
+| `secure_random_digit(len) -> Result<String, RandomError>` | `len` OS-random ASCII digits (`0-9`) |
 
 ### split
 

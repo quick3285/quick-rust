@@ -8,9 +8,11 @@ members = [
   "quick-db-postgres",
   "quick-util",
   "quick-util-encode",
+  "quick-util-encrypt",
   "quick-util-path",
   "quick-util-str",
   "quick-util-time",
+  "quick-util-uuid",
   "example",
   "example/example-db-api",
 ]
