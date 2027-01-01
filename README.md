@@ -12,6 +12,7 @@ All crates live directly at the repository root in directories named exactly lik
 | [`quick-base-env`](quick-base-env/README.md) | `quick-base-env/` | TOML environment configuration: `env.toml`, imported `files`, `${...}` placeholders, `--env:` command-line overrides, and a process-wide `init()` / `global()` accessor |
 | [`quick-base-tracing`](quick-base-tracing/README.md) | `quick-base-tracing/` | Text logging initialization from the `[tracing]` section of `quick-base-env`: console / file / both outputs, filtering, timestamp format, and time- or size-based rotation |
 | [`quick-db-mysql`](quick-db-mysql/README.md) | `quick-db-mysql/` | MySQL driver for `quick-db-api`: reads `[mysql]` (default scope) and named `[mysql.<scope>]` scopes, registers the `"mysql"` driver in `init()`, and implements the backend traits over `sqlx` |
+| [`quick-db-postgres`](quick-db-postgres/README.md) | `quick-db-postgres/` | PostgreSQL driver for `quick-db-api`: reads `[postgres]` (default scope) and named `[postgres.<scope>]` scopes, registers the `"postgres"` driver in `init()`, and implements the backend traits over `sqlx` |
 | [`quick-util`](quick-util/README.md) | `quick-util/` | Aggregate crate re-exporting the four `quick-util-*` crates as modules |
 | [`quick-util-encode`](quick-util-encode/README.md) | `quick-util-encode/` | Base64, hex, URL percent encoding, HTML escaping |
 | [`quick-util-path`](quick-util-path/README.md) | `quick-util-path/` | Pure string path normalization, joining, containment checks (no file system access) |
@@ -20,7 +21,7 @@ All crates live directly at the repository root in directories named exactly lik
 | [`example`](example/) | `example/` | Runnable example: `quick-base-env` configuration, `quick-base-tracing` logging, a paginated `t_user` query, and transaction commit / rollback demos through `quick-db-api` and `quick-db-mysql` |
 | `example-db-api` | `example/example-db-api/` | Runnable database example inside `example/`, with the same `t_user` query and transaction demo under its own package name |
 
-Every crate ships two documents: `README.md` for people and `index.md` as a structured API and source-layout reference. Configurable crates also ship `env.template.toml` templates with commented example values to copy into your own `env.toml`: `quick-base-env/`, `quick-base-tracing/`, and `quick-db-mysql/`; `quick-db-api/` has one documenting the shared database configuration conventions.
+Every crate ships two documents: `README.md` for people and `index.md` as a structured API and source-layout reference. Configurable crates also ship `env.template.toml` templates with commented example values to copy into your own `env.toml`: `quick-base-env/`, `quick-base-tracing/`, `quick-db-mysql/`, and `quick-db-postgres/`; `quick-db-api/` has one documenting the shared database configuration conventions.
 
 ## Quick start
 

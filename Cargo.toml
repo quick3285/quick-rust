@@ -5,6 +5,7 @@ members = [
   "quick-base-env",
   "quick-base-tracing",
   "quick-db-mysql",
+  "quick-db-postgres",
   "quick-util",
   "quick-util-encode",
   "quick-util-path",

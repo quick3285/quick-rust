@@ -1,0 +1,19 @@
+[package]
+name = "quick-db-postgres"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+quick-db-api = { path = "../quick-db-api", version = "0.1.0" }
+quick-base-env = { path = "../quick-base-env", version = "0.1.0" }
+sqlx = { version = "0.9", default-features = false, features = [
+  "bigdecimal",
+  "chrono",
+  "json",
+  "postgres",
+  "runtime-tokio",
+  "tls-rustls",
+  "uuid",
+] }
+toml = "1.2.3"
