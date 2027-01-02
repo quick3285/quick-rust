@@ -4,7 +4,7 @@
 //! `-`, `.`, `_`, `~`) and encodes every other byte. Spaces become `%20`.
 //! `url_decode` does not treat `+` as a space.
 
-use crate::EncodeError;
+use crate::Error;
 use crate::hex::hex_value;
 
 const UPPER_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
@@ -36,7 +36,7 @@ pub fn url_encode(value: &str) -> String {
 ///
 /// Malformed escapes and byte sequences that are not valid UTF-8 are
 /// reported as errors. `+` is left as a literal plus.
-pub fn url_decode(value: &str) -> Result<String, EncodeError> {
+pub fn url_decode(value: &str) -> Result<String, Error> {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -44,12 +44,12 @@ pub fn url_decode(value: &str) -> Result<String, EncodeError> {
         if bytes[index] == b'%' {
             let escape_end = index + 3;
             if escape_end > bytes.len() {
-                return Err(EncodeError::InvalidPercentEncoding { position: index });
+                return Err(Error::InvalidPercentEncoding { position: index });
             }
             let high = hex_value(bytes[index + 1])
-                .ok_or(EncodeError::InvalidPercentEncoding { position: index })?;
+                .ok_or(Error::InvalidPercentEncoding { position: index })?;
             let low = hex_value(bytes[index + 2])
-                .ok_or(EncodeError::InvalidPercentEncoding { position: index })?;
+                .ok_or(Error::InvalidPercentEncoding { position: index })?;
             out.push((high << 4) | low);
             index = escape_end;
             continue;
@@ -57,7 +57,7 @@ pub fn url_decode(value: &str) -> Result<String, EncodeError> {
         out.push(bytes[index]);
         index += 1;
     }
-    String::from_utf8(out).map_err(|_| EncodeError::InvalidUtf8)
+    String::from_utf8(out).map_err(|_| Error::InvalidUtf8)
 }
 
 #[cfg(test)]
@@ -92,17 +92,17 @@ mod test {
     fn rejects_malformed_escapes_and_invalid_utf8() -> Result<(), Box<dyn std::error::Error>> {
         ensure_eq(
             url_decode("%"),
-            Err(EncodeError::InvalidPercentEncoding { position: 0 }),
+            Err(Error::InvalidPercentEncoding { position: 0 }),
         )?;
         ensure_eq(
             url_decode("ab%2"),
-            Err(EncodeError::InvalidPercentEncoding { position: 2 }),
+            Err(Error::InvalidPercentEncoding { position: 2 }),
         )?;
         ensure_eq(
             url_decode("a%GG"),
-            Err(EncodeError::InvalidPercentEncoding { position: 1 }),
+            Err(Error::InvalidPercentEncoding { position: 1 }),
         )?;
-        ensure_eq(url_decode("%FF"), Err(EncodeError::InvalidUtf8))?;
+        ensure_eq(url_decode("%FF"), Err(Error::InvalidUtf8))?;
         Ok(())
     }
 }

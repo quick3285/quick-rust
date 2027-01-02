@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::error::EnvError;
+use crate::error::Error;
 
 /// Values collected from `--env:` arguments.
 pub(crate) struct Cli {
@@ -11,7 +11,7 @@ pub(crate) struct Cli {
 }
 
 /// Scans arguments for `--env:<key>=<value>` and `--env:path=<dir>`; other arguments are ignored.
-pub(crate) fn parse<I>(args: I) -> Result<Cli, EnvError>
+pub(crate) fn parse<I>(args: I) -> Result<Cli, Error>
 where
     I: IntoIterator<Item = String>,
 {
@@ -24,14 +24,14 @@ where
             continue;
         };
         let Some((key, value)) = rest.split_once('=') else {
-            return Err(EnvError::InvalidArgument { argument });
+            return Err(Error::InvalidArgument { argument });
         };
         if key.is_empty() {
-            return Err(EnvError::InvalidArgument { argument });
+            return Err(Error::InvalidArgument { argument });
         }
         if key == "path" {
             if value.is_empty() {
-                return Err(EnvError::InvalidArgument { argument });
+                return Err(Error::InvalidArgument { argument });
             }
             cli.path = Some(PathBuf::from(value));
         } else {
@@ -81,19 +81,19 @@ mod test {
     fn reports_malformed_arguments() -> Result<(), String> {
         if !matches!(
             parse(args(&["--env:name"])),
-            Err(EnvError::InvalidArgument { .. })
+            Err(Error::InvalidArgument { .. })
         ) {
             return Err("expected InvalidArgument without '='".to_string());
         }
         if !matches!(
             parse(args(&["--env:=value"])),
-            Err(EnvError::InvalidArgument { .. })
+            Err(Error::InvalidArgument { .. })
         ) {
             return Err("expected InvalidArgument for empty key".to_string());
         }
         if !matches!(
             parse(args(&["--env:path="])),
-            Err(EnvError::InvalidArgument { .. })
+            Err(Error::InvalidArgument { .. })
         ) {
             return Err("expected InvalidArgument for empty path".to_string());
         }

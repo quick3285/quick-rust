@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::TimeError;
+use crate::Error;
 
 const NANOS_PER_MICRO: u64 = 1_000;
 const NANOS_PER_MILLI: u64 = 1_000_000;
@@ -76,12 +76,12 @@ pub fn format_duration(duration: Duration) -> String {
 /// are `d`, `h`, `m`, `s`, `ms`, `µs` (`us` is also accepted), and `ns`.
 /// Components may be separated by whitespace. Empty input, missing units,
 /// unknown units, and non-digit characters return
-/// [`TimeError::InvalidDuration`]; values outside the range of
-/// [`Duration`] return [`TimeError::DurationOverflow`].
-pub fn parse_duration(value: &str) -> Result<Duration, TimeError> {
+/// [`Error::InvalidDuration`]; values outside the range of
+/// [`Duration`] return [`Error::DurationOverflow`].
+pub fn parse_duration(value: &str) -> Result<Duration, Error> {
     let mut rest = value.trim();
     if rest.is_empty() {
-        return Err(TimeError::InvalidDuration);
+        return Err(Error::InvalidDuration);
     }
     let mut total_nanos: u128 = 0;
     while !rest.is_empty() {
@@ -89,30 +89,30 @@ pub fn parse_duration(value: &str) -> Result<Duration, TimeError> {
             .find(|ch: char| !ch.is_ascii_digit())
             .unwrap_or(rest.len());
         if digit_end == 0 {
-            return Err(TimeError::InvalidDuration);
+            return Err(Error::InvalidDuration);
         }
         let number: u128 = rest[..digit_end]
             .parse()
-            .map_err(|_| TimeError::DurationOverflow)?;
+            .map_err(|_| Error::DurationOverflow)?;
         let after_digits = &rest[digit_end..];
         let unit_end = after_digits
             .find(|ch: char| ch.is_ascii_digit() || ch.is_whitespace())
             .unwrap_or(after_digits.len());
         if unit_end == 0 {
-            return Err(TimeError::InvalidDuration);
+            return Err(Error::InvalidDuration);
         }
         let unit = &after_digits[..unit_end];
-        let scale = unit_nanos(unit).ok_or(TimeError::InvalidDuration)?;
+        let scale = unit_nanos(unit).ok_or(Error::InvalidDuration)?;
         let component = number
             .checked_mul(u128::from(scale))
-            .ok_or(TimeError::DurationOverflow)?;
+            .ok_or(Error::DurationOverflow)?;
         total_nanos = total_nanos
             .checked_add(component)
-            .ok_or(TimeError::DurationOverflow)?;
+            .ok_or(Error::DurationOverflow)?;
         rest = after_digits[unit_end..].trim_start();
     }
     let seconds = total_nanos / u128::from(NANOS_PER_SECOND);
-    let seconds = u64::try_from(seconds).map_err(|_| TimeError::DurationOverflow)?;
+    let seconds = u64::try_from(seconds).map_err(|_| Error::DurationOverflow)?;
     let subsec_nanos = (total_nanos % u128::from(NANOS_PER_SECOND)) as u32;
     Ok(Duration::new(seconds, subsec_nanos))
 }
@@ -152,14 +152,14 @@ mod test {
 
     #[test]
     fn rejects_malformed_and_overflowing_durations() -> Result<(), String> {
-        ensure_eq(parse_duration(""), Err(TimeError::InvalidDuration))?;
-        ensure_eq(parse_duration("abc"), Err(TimeError::InvalidDuration))?;
-        ensure_eq(parse_duration("1x"), Err(TimeError::InvalidDuration))?;
-        ensure_eq(parse_duration("1h 30"), Err(TimeError::InvalidDuration))?;
-        ensure_eq(parse_duration("-1s"), Err(TimeError::InvalidDuration))?;
+        ensure_eq(parse_duration(""), Err(Error::InvalidDuration))?;
+        ensure_eq(parse_duration("abc"), Err(Error::InvalidDuration))?;
+        ensure_eq(parse_duration("1x"), Err(Error::InvalidDuration))?;
+        ensure_eq(parse_duration("1h 30"), Err(Error::InvalidDuration))?;
+        ensure_eq(parse_duration("-1s"), Err(Error::InvalidDuration))?;
         ensure_eq(
             parse_duration("18446744073709551616s"),
-            Err(TimeError::DurationOverflow),
+            Err(Error::DurationOverflow),
         )?;
         Ok(())
     }

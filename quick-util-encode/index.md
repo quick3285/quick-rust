@@ -2,14 +2,14 @@
 
 Crate: `quick-util-encode`  
 Role: stateless encoding and decoding utilities for server-side development.  
-Conventions: decoding errors are reported through `EncodeError` (implements `std::error::Error`); functions never panic.
+Conventions: decoding errors are reported through `Error` (implements `std::error::Error`); functions never panic.
 
 ## Source layout
 
 | File | Responsibility |
 | --- | --- |
 | `src/lib.rs` | Crate entry, module declarations, root re-exports |
-| `src/error.rs` | `EncodeError` definition |
+| `src/error.rs` | `Error` definition |
 | `src/base64_codec.rs` | Base64 standard and URL-safe encoding/decoding |
 | `src/hex.rs` | Hexadecimal encoding/decoding |
 | `src/url.rs` | Percent-encoding for URL components |
@@ -22,11 +22,11 @@ Conventions: decoding errors are reported through `EncodeError` (implements `std
 
 | Type | Purpose |
 | --- | --- |
-| `EncodeError::InvalidBase64` | Input is not valid Base64 |
-| `EncodeError::OddHexLength` | Hex input has an odd number of characters |
-| `EncodeError::InvalidHexCharacter { position }` | Non-hex character at byte offset |
-| `EncodeError::InvalidPercentEncoding { position }` | Malformed `%` escape at byte offset |
-| `EncodeError::InvalidUtf8` | Decoded bytes are not valid UTF-8 |
+| `Error::InvalidBase64` | Input is not valid Base64 |
+| `Error::OddHexLength` | Hex input has an odd number of characters |
+| `Error::InvalidHexCharacter { position }` | Non-hex character at byte offset |
+| `Error::InvalidPercentEncoding { position }` | Malformed `%` escape at byte offset |
+| `Error::InvalidUtf8` | Decoded bytes are not valid UTF-8 |
 
 ### base64
 

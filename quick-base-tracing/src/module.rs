@@ -3,10 +3,10 @@
 
 use std::sync::Mutex;
 
-use quick_base_module::{Module, ModuleInitError, get_optional, register};
+use quick_base_module::{InitError, Module, get_optional, register};
 
 use crate::config::Config;
-use crate::error::TracingError;
+use crate::error::Error;
 
 static INIT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -18,7 +18,7 @@ pub struct Tracing {
 
 impl Module for Tracing {
     const NAME: &'static str = "tracing";
-    type Error = TracingError;
+    type Error = Error;
 
     fn bootstrap() -> Result<Self, Self::Error> {
         let environment = quick_base_env::global();
@@ -27,18 +27,15 @@ impl Module for Tracing {
         Ok(Self { _private: () })
     }
 
-    fn init() -> Result<&'static Self, ModuleInitError<Self::Error>> {
+    fn init() -> Result<&'static Self, InitError<Self::Error>> {
         let _guard = INIT_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(handle) = get_optional::<Self>(Self::NAME) {
             return Ok(handle);
         }
-        register(
-            Self::NAME,
-            Self::bootstrap().map_err(ModuleInitError::Module)?,
-        )
-        .map_err(ModuleInitError::Registry)
+        register(Self::NAME, Self::bootstrap().map_err(InitError::Module)?)
+            .map_err(InitError::Registry)
     }
 }
 
@@ -48,7 +45,7 @@ impl Module for Tracing {
 /// all `[tracing]` defaults when the section is missing; later calls return the
 /// registered handle without installing another subscriber. Equivalent to
 /// `<Tracing as Module>::init()`.
-pub fn init() -> Result<&'static Tracing, ModuleInitError<TracingError>> {
+pub fn init() -> Result<&'static Tracing, InitError<Error>> {
     <Tracing as Module>::init()
 }
 

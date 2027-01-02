@@ -9,7 +9,7 @@ use chrono::{DateTime, Local, Utc};
 use tracing_subscriber::fmt::MakeWriter;
 
 use crate::config::{Rolling, Timezone};
-use crate::error::TracingError;
+use crate::error::Error;
 
 type Clock = Box<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
@@ -40,7 +40,7 @@ impl RollingWriter {
         max_size: Option<u64>,
         max_files: Option<usize>,
         timezone: Timezone,
-    ) -> Result<Self, TracingError> {
+    ) -> Result<Self, Error> {
         Self::with_clock(
             directory,
             prefix,
@@ -63,7 +63,7 @@ impl RollingWriter {
         max_files: Option<usize>,
         timezone: Timezone,
         clock: Clock,
-    ) -> Result<Self, TracingError> {
+    ) -> Result<Self, Error> {
         fs::create_dir_all(&directory).map_err(|error| io_error(&directory, error))?;
         let active_name = format!("{prefix}.{suffix}");
         let active = directory.join(&active_name);
@@ -250,8 +250,8 @@ fn open_append(path: &Path) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
 
-fn io_error(path: &Path, error: io::Error) -> TracingError {
-    TracingError::Io {
+fn io_error(path: &Path, error: io::Error) -> Error {
+    Error::Io {
         path: path.to_path_buf(),
         message: error.to_string(),
     }

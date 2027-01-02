@@ -11,16 +11,16 @@ use rsa::traits::PublicKeyParts;
 use rsa::{PrivateKey, PublicKey};
 use sha2::Sha256;
 
-use crate::error::EncryptError;
+use crate::error::Error;
 
 const RSA_OAEP: &str = "rsa-oaep-sha256";
 const OAEP_SHA256_HASH_LEN: usize = 32;
 
-fn map_rsa_error(error: rsa::Error) -> EncryptError {
+fn map_rsa_error(error: rsa::Error) -> Error {
     let message = error.to_string();
     match error {
-        rsa::Error::Rng => EncryptError::RandomUnavailable { message },
-        _ => EncryptError::RsaOperation { message },
+        rsa::Error::Rng => Error::RandomUnavailable { message },
+        _ => Error::RsaOperation { message },
     }
 }
 
@@ -42,13 +42,13 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::InvalidKey`] when the text is not a valid RSA public key.
-    pub fn from_pem(pem: &str) -> Result<Self, EncryptError> {
+    /// Returns [`Error::InvalidKey`] when the text is not a valid RSA public key.
+    pub fn from_pem(pem: &str) -> Result<Self, Error> {
         match PublicKey::from_public_key_pem(pem) {
             Ok(key) => Ok(Self { inner: key }),
             Err(spki_error) => PublicKey::from_pkcs1_pem(pem)
                 .map(|key| Self { inner: key })
-                .map_err(|pkcs1_error| EncryptError::InvalidKey {
+                .map_err(|pkcs1_error| Error::InvalidKey {
                     message: format!("SPKI: {spki_error}; PKCS#1: {pkcs1_error}"),
                 }),
         }
@@ -59,11 +59,11 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::InvalidKey`] when the key cannot be encoded.
-    pub fn to_pem(&self) -> Result<String, EncryptError> {
+    /// Returns [`Error::InvalidKey`] when the key cannot be encoded.
+    pub fn to_pem(&self) -> Result<String, Error> {
         self.inner
             .to_public_key_pem(LineEnding::LF)
-            .map_err(|error| EncryptError::InvalidKey {
+            .map_err(|error| Error::InvalidKey {
                 message: error.to_string(),
             })
     }
@@ -85,13 +85,13 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::MessageTooLong`] when `plaintext` is too long, and
-    /// [`EncryptError::RandomUnavailable`] or [`EncryptError::RsaOperation`] when
+    /// Returns [`Error::MessageTooLong`] when `plaintext` is too long, and
+    /// [`Error::RandomUnavailable`] or [`Error::RsaOperation`] when
     /// the underlying operation fails.
-    pub fn oaep_encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, EncryptError> {
+    pub fn oaep_encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, Error> {
         let max = self.oaep_max_plaintext_len();
         if plaintext.len() > max {
-            return Err(EncryptError::MessageTooLong {
+            return Err(Error::MessageTooLong {
                 max,
                 actual: plaintext.len(),
             });
@@ -99,7 +99,7 @@ impl RsaPublicKey {
         self.inner
             .oaep_encrypt::<Sha256>(plaintext)
             .map_err(|error| match error {
-                rsa::Error::MessageTooLong => EncryptError::MessageTooLong {
+                rsa::Error::MessageTooLong => Error::MessageTooLong {
                     max,
                     actual: plaintext.len(),
                 },
@@ -114,8 +114,8 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::RsaOperation`] when verification cannot be completed.
-    pub fn pkcs1v15_verify(&self, message: &[u8], signature: &[u8]) -> Result<bool, EncryptError> {
+    /// Returns [`Error::RsaOperation`] when verification cannot be completed.
+    pub fn pkcs1v15_verify(&self, message: &[u8], signature: &[u8]) -> Result<bool, Error> {
         match self.inner.pkcs1v15_verify::<Sha256>(message, signature) {
             Ok(()) => Ok(true),
             Err(rsa::Error::Verification) => Ok(false),
@@ -131,8 +131,8 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::RsaOperation`] when verification cannot be completed.
-    pub fn pss_verify(&self, message: &[u8], signature: &[u8]) -> Result<bool, EncryptError> {
+    /// Returns [`Error::RsaOperation`] when verification cannot be completed.
+    pub fn pss_verify(&self, message: &[u8], signature: &[u8]) -> Result<bool, Error> {
         match self.inner.pss_verify::<Sha256>(message, signature) {
             Ok(()) => Ok(true),
             Err(rsa::Error::Verification) => Ok(false),
@@ -159,13 +159,13 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::InvalidKey`] when the text is not a valid RSA private key.
-    pub fn from_pem(pem: &str) -> Result<Self, EncryptError> {
+    /// Returns [`Error::InvalidKey`] when the text is not a valid RSA private key.
+    pub fn from_pem(pem: &str) -> Result<Self, Error> {
         match PrivateKey::from_pkcs8_pem(pem) {
             Ok(key) => Ok(Self { inner: key }),
             Err(pkcs8_error) => PrivateKey::from_pkcs1_pem(pem)
                 .map(|key| Self { inner: key })
-                .map_err(|pkcs1_error| EncryptError::InvalidKey {
+                .map_err(|pkcs1_error| Error::InvalidKey {
                     message: format!("PKCS#8: {pkcs8_error}; PKCS#1: {pkcs1_error}"),
                 }),
         }
@@ -176,12 +176,12 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::InvalidKey`] when the key cannot be encoded.
-    pub fn to_pem(&self) -> Result<String, EncryptError> {
+    /// Returns [`Error::InvalidKey`] when the key cannot be encoded.
+    pub fn to_pem(&self) -> Result<String, Error> {
         self.inner
             .to_pkcs8_pem(LineEnding::LF)
             .map(|pem| pem.to_string())
-            .map_err(|error| EncryptError::InvalidKey {
+            .map_err(|error| Error::InvalidKey {
                 message: error.to_string(),
             })
     }
@@ -198,14 +198,14 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::DecryptFailed`] when the ciphertext is invalid or
-    /// was not produced for this key, and [`EncryptError::RandomUnavailable`] or
-    /// [`EncryptError::RsaOperation`] when the underlying operation fails.
-    pub fn oaep_decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, EncryptError> {
+    /// Returns [`Error::DecryptFailed`] when the ciphertext is invalid or
+    /// was not produced for this key, and [`Error::RandomUnavailable`] or
+    /// [`Error::RsaOperation`] when the underlying operation fails.
+    pub fn oaep_decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, Error> {
         self.inner
             .oaep_decrypt::<Sha256>(ciphertext)
             .map_err(|error| match error {
-                rsa::Error::Decryption => EncryptError::DecryptFailed {
+                rsa::Error::Decryption => Error::DecryptFailed {
                     algorithm: RSA_OAEP,
                 },
                 other => map_rsa_error(other),
@@ -217,9 +217,9 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::RandomUnavailable`] or [`EncryptError::RsaOperation`]
+    /// Returns [`Error::RandomUnavailable`] or [`Error::RsaOperation`]
     /// when the underlying operation fails.
-    pub fn pkcs1v15_sign(&self, message: &[u8]) -> Result<Vec<u8>, EncryptError> {
+    pub fn pkcs1v15_sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         self.inner
             .pkcs1v15_sign::<Sha256>(message)
             .map_err(map_rsa_error)
@@ -230,9 +230,9 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// Returns [`EncryptError::RandomUnavailable`] or [`EncryptError::RsaOperation`]
+    /// Returns [`Error::RandomUnavailable`] or [`Error::RsaOperation`]
     /// when the underlying operation fails.
-    pub fn pss_sign(&self, message: &[u8]) -> Result<Vec<u8>, EncryptError> {
+    pub fn pss_sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
         self.inner
             .pss_sign::<Sha256>(message)
             .map_err(map_rsa_error)
@@ -249,13 +249,12 @@ impl RsaPrivateKey {
 ///
 /// # Errors
 ///
-/// Returns [`EncryptError::KeyGeneration`] when `bits` is too small or generation fails.
-pub fn generate_rsa_keypair(bits: usize) -> Result<(RsaPrivateKey, RsaPublicKey), EncryptError> {
-    let private = PrivateKey::new(&mut getrandom::SysRng, bits).map_err(|error| {
-        EncryptError::KeyGeneration {
+/// Returns [`Error::KeyGeneration`] when `bits` is too small or generation fails.
+pub fn generate_rsa_keypair(bits: usize) -> Result<(RsaPrivateKey, RsaPublicKey), Error> {
+    let private =
+        PrivateKey::new(&mut getrandom::SysRng, bits).map_err(|error| Error::KeyGeneration {
             message: error.to_string(),
-        }
-    })?;
+        })?;
     let public = private.to_public_key();
     Ok((
         RsaPrivateKey { inner: private },
@@ -318,14 +317,14 @@ mod test {
         ensure(
             matches!(
                 RsaPrivateKey::from_pem("not a pem"),
-                Err(EncryptError::InvalidKey { .. })
+                Err(Error::InvalidKey { .. })
             ),
             "invalid private key PEM should fail",
         )?;
         ensure(
             matches!(
                 RsaPublicKey::from_pem("not a pem"),
-                Err(EncryptError::InvalidKey { .. })
+                Err(Error::InvalidKey { .. })
             ),
             "invalid public key PEM should fail",
         )?;
@@ -355,7 +354,7 @@ mod test {
         ensure(
             matches!(
                 public.oaep_encrypt(&[0u8; 191]),
-                Err(EncryptError::MessageTooLong {
+                Err(Error::MessageTooLong {
                     max: 190,
                     actual: 191
                 })
@@ -368,7 +367,7 @@ mod test {
         ensure(
             matches!(
                 private.oaep_decrypt(&tampered),
-                Err(EncryptError::DecryptFailed {
+                Err(Error::DecryptFailed {
                     algorithm: RSA_OAEP
                 })
             ),
@@ -456,10 +455,7 @@ mod test {
     #[test]
     fn rejects_too_small_key_size() -> Result<(), String> {
         ensure(
-            matches!(
-                generate_rsa_keypair(512),
-                Err(EncryptError::KeyGeneration { .. })
-            ),
+            matches!(generate_rsa_keypair(512), Err(Error::KeyGeneration { .. })),
             "keys below 1024 bits should be rejected",
         )?;
         Ok(())

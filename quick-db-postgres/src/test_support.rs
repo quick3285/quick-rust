@@ -21,8 +21,8 @@ where
     }
 }
 
-/// Converts a `PostgresError` into the `String` error used by tests.
-pub fn ok<T>(result: Result<T, crate::error::PostgresError>) -> Result<T, String> {
+/// Converts a `Error` into the `String` error used by tests.
+pub fn ok<T>(result: Result<T, crate::error::Error>) -> Result<T, String> {
     result.map_err(|error| error.to_string())
 }
 

@@ -7,7 +7,7 @@
 //!   suitable for security-sensitive values.
 //! * [`secure_random`] / [`secure_random_digit`]: read the operating system
 //!   random source directly on every call, suitable for tokens and
-//!   verification codes, and return [`RandomError`] when that source fails.
+//!   verification codes, and return [`Error`] when that source fails.
 //!
 //! No function reads files or configuration.
 
@@ -26,7 +26,7 @@ const DIGITS: &[u8] = b"0123456789";
 
 /// Error returned by [`secure_random`] and [`secure_random_digit`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RandomError {
+pub enum Error {
     /// The operating system random source could not be read.
     RandomUnavailable {
         /// Description reported by the random source.
@@ -34,7 +34,7 @@ pub enum RandomError {
     },
 }
 
-impl std::fmt::Display for RandomError {
+impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::RandomUnavailable { message } => {
@@ -44,7 +44,7 @@ impl std::fmt::Display for RandomError {
     }
 }
 
-impl std::error::Error for RandomError {}
+impl std::error::Error for Error {}
 
 /// SplitMix64: a small, fast, non-cryptographic pseudo-random generator.
 struct SplitMix64 {
@@ -130,7 +130,7 @@ fn pseudo_from(len: usize, alphabet: &[u8]) -> String {
     out
 }
 
-fn secure_from(len: usize, alphabet: &[u8]) -> Result<String, RandomError> {
+fn secure_from(len: usize, alphabet: &[u8]) -> Result<String, Error> {
     if len == 0 {
         return Ok(String::new());
     }
@@ -145,7 +145,7 @@ fn secure_from(len: usize, alphabet: &[u8]) -> Result<String, RandomError> {
     while out.len() < len {
         let need = (len - out.len()).min(buffer.len());
         let chunk = &mut buffer[..need];
-        getrandom::fill(chunk).map_err(|error| RandomError::RandomUnavailable {
+        getrandom::fill(chunk).map_err(|error| Error::RandomUnavailable {
             message: error.to_string(),
         })?;
         for &byte in chunk.iter() {
@@ -212,7 +212,7 @@ pub fn random_digit(len: usize) -> String {
 ///
 /// # Errors
 ///
-/// Returns [`RandomError::RandomUnavailable`] when the operating system random
+/// Returns [`Error::RandomUnavailable`] when the operating system random
 /// source cannot be read.
 ///
 /// # Examples
@@ -224,7 +224,7 @@ pub fn random_digit(len: usize) -> String {
 /// assert_eq!(token.len(), 16);
 /// assert!(token.chars().all(|ch| ch.is_ascii_alphanumeric()));
 /// ```
-pub fn secure_random(len: usize) -> Result<String, RandomError> {
+pub fn secure_random(len: usize) -> Result<String, Error> {
     secure_from(len, ALPHANUMERIC)
 }
 
@@ -236,7 +236,7 @@ pub fn secure_random(len: usize) -> Result<String, RandomError> {
 ///
 /// # Errors
 ///
-/// Returns [`RandomError::RandomUnavailable`] when the operating system random
+/// Returns [`Error::RandomUnavailable`] when the operating system random
 /// source cannot be read.
 ///
 /// # Examples
@@ -248,7 +248,7 @@ pub fn secure_random(len: usize) -> Result<String, RandomError> {
 /// assert_eq!(code.len(), 6);
 /// assert!(code.chars().all(|ch| ch.is_ascii_digit()));
 /// ```
-pub fn secure_random_digit(len: usize) -> Result<String, RandomError> {
+pub fn secure_random_digit(len: usize) -> Result<String, Error> {
     secure_from(len, DIGITS)
 }
 
@@ -341,7 +341,7 @@ mod test {
 
     #[test]
     fn random_error_displays_reason() -> Result<(), String> {
-        let error = RandomError::RandomUnavailable {
+        let error = Error::RandomUnavailable {
             message: "denied".to_string(),
         };
         ensure_eq(

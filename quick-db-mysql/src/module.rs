@@ -3,11 +3,11 @@
 
 use std::sync::Mutex;
 
-use quick_base_module::{Module, ModuleInitError, get_optional, register};
+use quick_base_module::{InitError, Module, get_optional, register};
 use quick_db::{Driver, register_driver, registered_driver};
 
 use crate::config::Config;
-use crate::error::MysqlError;
+use crate::error::Error;
 
 static INIT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -27,7 +27,7 @@ pub struct Mysql {
 
 impl Module for Mysql {
     const NAME: &'static str = "mysql";
-    type Error = MysqlError;
+    type Error = Error;
 
     fn bootstrap() -> Result<Self, Self::Error> {
         let environment = quick_base_env::global();
@@ -35,20 +35,17 @@ impl Module for Mysql {
         Ok(Self::new(config))
     }
 
-    fn init() -> Result<&'static Self, ModuleInitError<Self::Error>> {
+    fn init() -> Result<&'static Self, InitError<Self::Error>> {
         let _guard = INIT_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(handle) = get_optional::<Self>(Self::NAME) {
-            ensure_registered(handle).map_err(ModuleInitError::Module)?;
+            ensure_registered(handle).map_err(InitError::Module)?;
             return Ok(handle);
         }
-        let handle = register(
-            Self::NAME,
-            Self::bootstrap().map_err(ModuleInitError::Module)?,
-        )
-        .map_err(ModuleInitError::Registry)?;
-        ensure_registered(handle).map_err(ModuleInitError::Module)?;
+        let handle = register(Self::NAME, Self::bootstrap().map_err(InitError::Module)?)
+            .map_err(InitError::Registry)?;
+        ensure_registered(handle).map_err(InitError::Module)?;
         Ok(handle)
     }
 }
@@ -60,7 +57,7 @@ impl Module for Mysql {
 /// registers it with `quick-db` under the name `"mysql"`; later calls
 /// return the registered handle without parsing or registering again.
 /// Equivalent to `<Mysql as Module>::init()`.
-pub fn init() -> Result<&'static Mysql, ModuleInitError<MysqlError>> {
+pub fn init() -> Result<&'static Mysql, InitError<Error>> {
     <Mysql as Module>::init()
 }
 
@@ -71,7 +68,7 @@ pub fn global() -> &'static Mysql {
     <Mysql as Module>::global()
 }
 
-fn ensure_registered(handle: &'static Mysql) -> Result<(), MysqlError> {
+fn ensure_registered(handle: &'static Mysql) -> Result<(), Error> {
     match registered_driver(handle.name()) {
         Some(existing) => {
             let existing_ptr = existing as *const dyn Driver as *const ();
@@ -79,7 +76,7 @@ fn ensure_registered(handle: &'static Mysql) -> Result<(), MysqlError> {
             if std::ptr::eq(existing_ptr, handle_ptr) {
                 Ok(())
             } else {
-                Err(MysqlError::Register {
+                Err(Error::Register {
                     message: format!(
                         "the `{}` driver name is already registered by another crate",
                         handle.name()
@@ -87,7 +84,7 @@ fn ensure_registered(handle: &'static Mysql) -> Result<(), MysqlError> {
                 })
             }
         }
-        None => register_driver(handle).map_err(|error| MysqlError::Register {
+        None => register_driver(handle).map_err(|error| Error::Register {
             message: error.to_string(),
         }),
     }

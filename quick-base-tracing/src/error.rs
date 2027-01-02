@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 /// Errors returned while loading `[tracing]` configuration or installing the subscriber.
 #[derive(Debug)]
-pub enum TracingError {
+pub enum Error {
     /// A `[tracing]` configuration value has the wrong type or an invalid value.
     Config {
         /// Dotted configuration key, for example `tracing.console.format`.
@@ -24,7 +24,7 @@ pub enum TracingError {
     AlreadyInitialized,
 }
 
-impl fmt::Display for TracingError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config { key, message } => {
@@ -36,11 +36,11 @@ impl fmt::Display for TracingError {
     }
 }
 
-impl std::error::Error for TracingError {}
+impl std::error::Error for Error {}
 
 /// Builds a configuration error for `key`.
-pub(crate) fn config_error(key: &str, message: impl Into<String>) -> TracingError {
-    TracingError::Config {
+pub(crate) fn config_error(key: &str, message: impl Into<String>) -> Error {
+    Error::Config {
         key: key.to_string(),
         message: message.into(),
     }

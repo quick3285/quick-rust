@@ -11,13 +11,13 @@ Dependencies: `arc-swap` 1.9.
 | `src/lib.rs` | Crate entry, module declarations, root re-exports, overview docs, unit tests |
 | `src/module.rs` | `Module` trait (`NAME`, `Error`, `bootstrap`, default `init` / `global`) and `ModuleWithOptions: Module` (`Options`, `bootstrap_with`, default `init_with_options`); shared internal register-once helper |
 | `src/registry.rs` | Snapshot registry (`ArcSwap` over two maps), `register`, `register_module`, `get`, `get_optional`, `module_registered` |
-| `src/error.rs` | `RegistryError`, `ModuleInitError<E>` definitions |
+| `src/error.rs` | `Error`, `InitError<E>` definitions |
 
 ## Registry model
 
 - One `ArcSwap<RegistrySnapshot>` holds two separate maps: `modules: HashSet<&'static str>` (registered module names) and `values: HashMap<&'static str, ValueEntry>` (module name to leaked `&'static (dyn Any + Send + Sync)` + type name). Keeping both in one snapshot makes `register` update the module set and the value map atomically for readers.
 - Reads (`get`, `get_optional`, `module_registered`) perform `ArcSwap::load()` and map lookups only: no mutex, no poisoning error, no blocking.
-- Writes (`register`, `register_module`) take one global `Mutex<()>`, clone the current snapshot, mutate the maps and `store` a fresh `Arc`. `register` checks for a duplicate module name before leaking the value; duplicate names return `RegistryError::AlreadyRegistered` and never overwrite.
+- Writes (`register`, `register_module`) take one global `Mutex<()>`, clone the current snapshot, mutate the maps and `store` a fresh `Arc`. `register` checks for a duplicate module name before leaking the value; duplicate names return `Error::AlreadyRegistered` and never overwrite.
 - Values are `Box::leak`ed to obtain `&'static T`, upcast to `&'static (dyn Any + Send + Sync)`, and stored with `type_name::<T>()`. They live until process exit and are never dropped.
 - `get::<T>(module)` downcasts by type: missing value -> `NotRegistered`, wrong type -> `TypeMismatch { module, expected, actual }`. `get_optional::<T>(module)` returns `None` for both cases. `module_registered(module)` returns `bool` for any registered name (including marker-only modules).
 - `register(module, value)` records the module name and the value in one swap; `register_module(module)` records only the module name (for modules without a process-wide value).
@@ -35,7 +35,7 @@ Dependencies: `arc-swap` 1.9.
 | `const NAME: &'static str` | Unique registry key and module ledger name |
 | `type Error: std::error::Error + Send + Sync + 'static` | Error returned by `bootstrap` / `bootstrap_with` |
 | `fn bootstrap() -> Result<Self, Self::Error>` | Constructs the module value using default settings |
-| `fn init() -> Result<&'static Self, ModuleInitError<Self::Error>>` | Idempotent initialization: bootstrap (if needed) + automatic register of module name and value |
+| `fn init() -> Result<&'static Self, InitError<Self::Error>>` | Idempotent initialization: bootstrap (if needed) + automatic register of module name and value |
 | `fn global() -> &'static Self` | Returns the registered reference; panics when not initialized or type mismatch |
 
 ### trait `ModuleWithOptions: Module`
@@ -46,22 +46,22 @@ Optional companion trait for modules whose construction takes arguments; it adds
 | --- | --- |
 | `type Options: Default` | Initialization options consumed by `bootstrap_with` |
 | `fn bootstrap_with(options: Self::Options) -> Result<Self, Self::Error>` | Constructs the module value from explicit options |
-| `fn init_with_options(options: Self::Options) -> Result<&'static Self, ModuleInitError<Self::Error>>` | Idempotent initialization with explicit options: bootstrap_with (if needed) + automatic register; returns the existing instance if already registered |
+| `fn init_with_options(options: Self::Options) -> Result<&'static Self, InitError<Self::Error>>` | Idempotent initialization with explicit options: bootstrap_with (if needed) + automatic register; returns the existing instance if already registered |
 
 ### Registry functions
 
 | Item | Purpose |
 | --- | --- |
-| `register<T: Any + Send + Sync>(module: &'static str, value: T) -> Result<&'static T, RegistryError>` | Leaks and registers a value, records the module name |
-| `register_module(module: &'static str) -> Result<(), RegistryError>` | Records a module name without a value |
-| `get<T: Any + Send + Sync>(module: &'static str) -> Result<&'static T, RegistryError>` | Typed lookup; `NotRegistered` or `TypeMismatch` |
+| `register<T: Any + Send + Sync>(module: &'static str, value: T) -> Result<&'static T, Error>` | Leaks and registers a value, records the module name |
+| `register_module(module: &'static str) -> Result<(), Error>` | Records a module name without a value |
+| `get<T: Any + Send + Sync>(module: &'static str) -> Result<&'static T, Error>` | Typed lookup; `NotRegistered` or `TypeMismatch` |
 | `get_optional<T: Any + Send + Sync>(module: &'static str) -> Option<&'static T>` | Optional typed lookup, never fails |
 | `module_registered(module: &str) -> bool` | Lock-free presence check on the module table |
 
 ### Errors
 
-- `RegistryError`: `NotRegistered { module }`, `TypeMismatch { module, expected, actual }`, `AlreadyRegistered { module }`, `WriteLockPoisoned`; implements `Display` and `std::error::Error`.
-- `ModuleInitError<E>`: `Module(E)` (bootstrap failed) or `Registry(RegistryError)`; implements `Display` and `std::error::Error` (with `source`).
+- `Error`: `NotRegistered { module }`, `TypeMismatch { module, expected, actual }`, `AlreadyRegistered { module }`, `WriteLockPoisoned`; implements `Display` and `std::error::Error`.
+- `InitError<E>`: `Module(E)` (bootstrap failed) or `Registry(Error)`; implements `Display` and `std::error::Error` (with `source`).
 
 ## Tests
 

@@ -15,7 +15,7 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-base-module` (mo
 | `src/cli.rs` | `--env:<key>=<value>` and `--env:path=<dir>` argument parsing |
 | `src/placeholder.rs` | `${...}` substitution engine (nesting, defaults, cycles, context variables) |
 | `src/crypto.rs` | `@enc(...)` value parsing/decryption, key resolution (`[env].keyFile`, `[env].key`, init fallback key), AES-256 / RSA key parsing |
-| `src/error.rs` | `EnvError` definition |
+| `src/error.rs` | `Error` definition |
 | `src/test_support.rs` | Test helpers only (`cfg(test)`) |
 
 ## Configuration model
@@ -36,28 +36,29 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-base-module` (mo
 
 | Item | Purpose |
 | --- | --- |
-| `impl quick_base_module::Module for Env` | `NAME = "env"`, `Error = EnvError`; `bootstrap()` loads with `EnvOptions::default()`; `Module::init` registers it in the process-wide module registry |
+| `impl quick_base_module::Module for Env` | `NAME = "env"`, `Error = Error`; `bootstrap()` loads with `EnvOptions::default()`; `Module::init` registers it in the process-wide module registry |
 | `impl quick_base_module::ModuleWithOptions for Env` | `Options = EnvOptions`; `bootstrap_with(options)` loads with `options.key()` as fallback; `init_with_options(options)` registers idempotently |
 | `EnvOptions` | Initialization options for `Env`: `new()` (no fallback key), `.key(key)` (fallback decryption key used only when `[env]` sets no `key`/`keyFile`) |
-| `init() -> Result<&'static Env, ModuleInitError<EnvError>>` | Equivalent to `<Env as Module>::init()`: load with default sources (`EnvOptions::new()`) and register; call once at the start of `main`. Idempotent; failed loads are not registered |
-| `init_with_key(key: &str) -> Result<&'static Env, ModuleInitError<EnvError>>` | Equivalent to `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`: same as `init()` with a fallback decryption key; configuration keys take priority |
+| `init() -> Result<&'static Env, InitError<Error>>` | Equivalent to `<Env as Module>::init()`: load with default sources (`EnvOptions::new()`) and register; call once at the start of `main`. Idempotent; failed loads are not registered |
+| `init_with_key(key: &str) -> Result<&'static Env, InitError<Error>>` | Equivalent to `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`: same as `init()` with a fallback decryption key; configuration keys take priority |
 | `global() -> &'static Env` | Return the registered configuration without `Result`; panics when no configuration is registered (delegates to `Module::global`) |
-| `init_with(Env) -> Result<&'static Env, ModuleInitError<EnvError>>` | Register an already loaded configuration; fails with `ModuleInitError::Registry(RegistryError::AlreadyRegistered)` when the module name is already registered |
+| `init_with(Env) -> Result<&'static Env, InitError<Error>>` | Register an already loaded configuration; fails with `InitError::Registry(Error::AlreadyRegistered)` when the module name is already registered |
 
 ### environment
 
 | Item | Purpose |
 | --- | --- |
-| `Env::load() -> Result<Env, EnvError>` | Load `env.toml` from the executable directory using process arguments (no init fallback key; use `builder().key(..)` to add one) |
+| `Env::load() -> Result<Env, Error>` | Load `env.toml` from the executable directory using process arguments (no init fallback key; use `builder().key(..)` to add one) |
 | `Env::builder() -> EnvBuilder` | Configure explicit path, arguments, and process environment |
 | `Env::directory() -> &Path` | Canonical directory containing the main `env.toml`, after `--env:path` resolution |
 | `Env::name() -> Option<&str>` | Env name from `[env].name` |
 | `Env::get(path) -> Option<&Value>` | Raw value at a dotted key path such as `server.port` |
-| `Env::get_required(path) -> Result<&Value, EnvError>` | Raw value; `KeyNotFound` when absent |
-| `Env::get_string(path) -> Result<&str, EnvError>` | String value; `TypeMismatch` otherwise |
-| `Env::get_i64(path) -> Result<i64, EnvError>` | Integer value; parses decimal strings |
-| `Env::get_f64(path) -> Result<f64, EnvError>` | Float value; accepts integers and numeric strings |
-| `Env::get_bool(path) -> Result<bool, EnvError>` | Boolean value; parses `true`/`false` strings |
+| `Env::tables() -> impl Iterator<Item = (&str, &toml::Table)>` | Iterates top-level configuration tables by name (used by `quick-base-lang` to scan `[<module>].langFile` sections as well as nested `[lang.<module>].langFile` entries) |
+| `Env::get_required(path) -> Result<&Value, Error>` | Raw value; `KeyNotFound` when absent |
+| `Env::get_string(path) -> Result<&str, Error>` | String value; `TypeMismatch` otherwise |
+| `Env::get_i64(path) -> Result<i64, Error>` | Integer value; parses decimal strings |
+| `Env::get_f64(path) -> Result<f64, Error>` | Float value; accepts integers and numeric strings |
+| `Env::get_bool(path) -> Result<bool, Error>` | Boolean value; parses `true`/`false` strings |
 
 ### builder
 
@@ -72,4 +73,4 @@ Dependencies: `toml` 1.2 (`toml::Table`, `toml::Value`), `quick-base-module` (mo
 
 ### error
 
-`EnvError` variants: `Io { path, message }`, `FileNotFound { path }`, `Toml { path, message }`, `ExecutablePath(String)`, `InvalidSection { file }`, `InvalidFiles { file }`, `NestedFiles { file }`, `InvalidArgument { argument }`, `KeyNotFound { key }`, `TypeMismatch { key, expected }`, `UnterminatedPlaceholder`, `UnknownPlaceholder { name }`, `PlaceholderCycle { chain }`, `PlaceholderNotScalar { name }`, `PlaceholderTooDeep`, `InvalidKey { message }`, `InvalidEncryptedValue { key, message }`, `DecryptionFailed { key, message }`; implements `Display` and `std::error::Error`.
+`Error` variants: `Io { path, message }`, `FileNotFound { path }`, `Toml { path, message }`, `ExecutablePath(String)`, `InvalidSection { file }`, `InvalidFiles { file }`, `NestedFiles { file }`, `InvalidArgument { argument }`, `KeyNotFound { key }`, `TypeMismatch { key, expected }`, `UnterminatedPlaceholder`, `UnknownPlaceholder { name }`, `PlaceholderCycle { chain }`, `PlaceholderNotScalar { name }`, `PlaceholderTooDeep`, `InvalidKey { message }`, `InvalidEncryptedValue { key, message }`, `DecryptionFailed { key, message }`; implements `Display` and `std::error::Error`.

@@ -14,7 +14,7 @@ use sqlx::{Connection as _, Postgres};
 
 use crate::config::{ScopeConfig, SslMode};
 use crate::decode::decode_row;
-use crate::error::PostgresError;
+use crate::error::Error as DriverError;
 
 impl ScopeConfig {
     /// Builds `sqlx` connection options from this scope's settings.
@@ -78,7 +78,7 @@ pub(crate) async fn connect_pool(
         .connect_with(config.connect_options())
         .await
         .map_err(|error| {
-            DatabaseError::backend(PostgresError::Connect {
+            DatabaseError::backend(DriverError::Connect {
                 scope: scope.map(str::to_string),
                 message: error.to_string(),
             })
@@ -237,7 +237,7 @@ impl<'c> SqlxTransaction<'c> {
     fn connection(&mut self) -> Result<&mut PgConnection, DatabaseError> {
         self.inner
             .as_deref_mut()
-            .ok_or_else(|| DatabaseError::backend(PostgresError::TransactionClosed))
+            .ok_or_else(|| DatabaseError::backend(DriverError::TransactionClosed))
     }
 }
 
@@ -275,7 +275,7 @@ impl TransactionBackend for SqlxTransaction<'_> {
             let transaction = this
                 .inner
                 .take()
-                .ok_or_else(|| DatabaseError::backend(PostgresError::TransactionClosed))?;
+                .ok_or_else(|| DatabaseError::backend(DriverError::TransactionClosed))?;
             transaction.commit().await.map_err(DatabaseError::backend)
         })
     }
@@ -289,7 +289,7 @@ impl TransactionBackend for SqlxTransaction<'_> {
             let transaction = this
                 .inner
                 .take()
-                .ok_or_else(|| DatabaseError::backend(PostgresError::TransactionClosed))?;
+                .ok_or_else(|| DatabaseError::backend(DriverError::TransactionClosed))?;
             transaction.rollback().await.map_err(DatabaseError::backend)
         })
     }

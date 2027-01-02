@@ -2,7 +2,7 @@
 //!
 //! This crate is stateless and performs no file or configuration I/O: keys, PEM
 //! text, and plaintext are always passed in memory. Fallible operations report
-//! [`EncryptError`] instead of panicking.
+//! [`Error`] instead of panicking.
 //!
 //! ```
 //! use quick_util_encrypt::{
@@ -14,7 +14,7 @@
 //! assert_eq!(aes256_gcm_decrypt(&key, &sealed, b"")?, b"secret");
 //! assert_eq!(sha256(b"hello").len(), 32);
 //! assert_eq!(hmac_sha256(&key, b"hello").len(), 32);
-//! # Ok::<(), quick_util_encrypt::EncryptError>(())
+//! # Ok::<(), quick_util_encrypt::Error>(())
 //! ```
 
 #![forbid(unsafe_code)]
@@ -34,7 +34,7 @@ pub use aes::{
     aes128_cbc_decrypt, aes128_cbc_encrypt, aes128_gcm_decrypt, aes128_gcm_encrypt,
     aes256_cbc_decrypt, aes256_cbc_encrypt, aes256_gcm_decrypt, aes256_gcm_encrypt,
 };
-pub use error::EncryptError;
+pub use error::Error;
 pub use hash::{md5, sha1, sha256, sha512};
 pub use hmac::{
     hmac_md5, hmac_sha1, hmac_sha256, hmac_sha512, verify_hmac_md5, verify_hmac_sha1,

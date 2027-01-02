@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 /// Error returned when environment configuration cannot be loaded or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EnvError {
+pub enum Error {
     /// A configuration file cannot be read.
     Io {
         /// Path of the file being accessed.
@@ -97,7 +97,7 @@ pub enum EnvError {
     },
 }
 
-impl fmt::Display for EnvError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io { path, message } => {
@@ -158,4 +158,4 @@ impl fmt::Display for EnvError {
     }
 }
 
-impl std::error::Error for EnvError {}
+impl std::error::Error for Error {}

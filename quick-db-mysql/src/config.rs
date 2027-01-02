@@ -10,7 +10,7 @@ use std::time::Duration;
 use quick_base_env::Env;
 use toml::Value;
 
-use crate::error::{MysqlError, config_error};
+use crate::error::{Error, config_error};
 
 const PREFIX: &str = "mysql";
 const FIELD_NAMES: [&str; 13] = [
@@ -122,7 +122,7 @@ pub(crate) struct Config {
 
 impl Config {
     /// Reads `[mysql]` and its `[mysql.<scope>]` sub-tables; every field has a default.
-    pub(crate) fn from_env(env: &Env) -> Result<Self, MysqlError> {
+    pub(crate) fn from_env(env: &Env) -> Result<Self, Error> {
         ensure_table(env, PREFIX)?;
 
         let mut default = ScopeConfig::defaults();
@@ -147,26 +147,24 @@ impl Config {
 
     /// Resolves an optional scope: `None` selects the default `[mysql]`
     /// scope, `Some(scope)` selects the merged `[mysql.<scope>]` sub-table.
-    pub(crate) fn scope(&self, scope: Option<&str>) -> Result<&ScopeConfig, MysqlError> {
+    pub(crate) fn scope(&self, scope: Option<&str>) -> Result<&ScopeConfig, Error> {
         let Some(name) = scope else {
             return Ok(&self.default);
         };
-        self.named
-            .get(name)
-            .ok_or_else(|| MysqlError::UnknownScope {
-                scope: name.to_string(),
-            })
+        self.named.get(name).ok_or_else(|| Error::UnknownScope {
+            scope: name.to_string(),
+        })
     }
 }
 
-fn ensure_table(env: &Env, key: &str) -> Result<(), MysqlError> {
+fn ensure_table(env: &Env, key: &str) -> Result<(), Error> {
     match env.get(key) {
         Some(Value::Table(_)) | None => Ok(()),
         Some(_) => Err(config_error(key, "expected table")),
     }
 }
 
-fn check_scope_name(name: &str) -> Result<(), MysqlError> {
+fn check_scope_name(name: &str) -> Result<(), Error> {
     let key = format!("{PREFIX}.{name}");
     if name.is_empty() {
         return Err(config_error(key, "expected a non-empty scope name"));
@@ -189,7 +187,7 @@ fn check_scope_name(name: &str) -> Result<(), MysqlError> {
     Ok(())
 }
 
-fn apply_overrides(env: &Env, prefix: &str, scope: &mut ScopeConfig) -> Result<(), MysqlError> {
+fn apply_overrides(env: &Env, prefix: &str, scope: &mut ScopeConfig) -> Result<(), Error> {
     scope.host = string_field(env, prefix, "host", &scope.host)?;
     let port_key = field_key(prefix, "port");
     let port = integer_field(env, prefix, "port", i64::from(scope.port))?;
@@ -290,11 +288,11 @@ fn field_key(prefix: &str, field: &str) -> String {
     format!("{prefix}.{field}")
 }
 
-fn map_env_error(key: &str, error: quick_base_env::EnvError) -> MysqlError {
+fn map_env_error(key: &str, error: quick_base_env::Error) -> Error {
     config_error(key, error.to_string())
 }
 
-fn string_field(env: &Env, prefix: &str, field: &str, current: &str) -> Result<String, MysqlError> {
+fn string_field(env: &Env, prefix: &str, field: &str, current: &str) -> Result<String, Error> {
     let key = field_key(prefix, field);
     if env.get(&key).is_none() {
         return Ok(current.to_string());
@@ -304,11 +302,7 @@ fn string_field(env: &Env, prefix: &str, field: &str, current: &str) -> Result<S
         .map_err(|error| map_env_error(&key, error))
 }
 
-fn optional_string_field(
-    env: &Env,
-    prefix: &str,
-    field: &str,
-) -> Result<Option<String>, MysqlError> {
+fn optional_string_field(env: &Env, prefix: &str, field: &str) -> Result<Option<String>, Error> {
     let key = field_key(prefix, field);
     if env.get(&key).is_none() {
         return Ok(None);
@@ -322,7 +316,7 @@ fn optional_string_field(
     Ok(Some(text.to_string()))
 }
 
-fn integer_field(env: &Env, prefix: &str, field: &str, current: i64) -> Result<i64, MysqlError> {
+fn integer_field(env: &Env, prefix: &str, field: &str, current: i64) -> Result<i64, Error> {
     let key = field_key(prefix, field);
     if env.get(&key).is_none() {
         return Ok(current);
@@ -331,7 +325,7 @@ fn integer_field(env: &Env, prefix: &str, field: &str, current: i64) -> Result<i
         .map_err(|error| map_env_error(&key, error))
 }
 
-fn parse_duration(value: &Value, key: &str) -> Result<Duration, MysqlError> {
+fn parse_duration(value: &Value, key: &str) -> Result<Duration, Error> {
     let error = || {
         config_error(
             key,
@@ -392,7 +386,7 @@ mod test {
         let env = load(contents)?;
         match Config::from_env(&env) {
             Ok(_) => Err("expected configuration error".to_string()),
-            Err(MysqlError::Config { key, message }) => Ok((key, message)),
+            Err(Error::Config { key, message }) => Ok((key, message)),
             Err(other) => Err(format!("expected Config error, got {other:?}")),
         }
     }
@@ -416,7 +410,7 @@ mod test {
         ensure_eq(scope.max_lifetime, Some(Duration::from_secs(1800)))?;
         if !matches!(
             config.scope(Some("missing")),
-            Err(MysqlError::UnknownScope { ref scope }) if scope == "missing"
+            Err(Error::UnknownScope { ref scope }) if scope == "missing"
         ) {
             return Err("expected UnknownScope".to_string());
         }

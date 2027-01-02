@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use quick_base_module::{Module, ModuleInitError, ModuleWithOptions, register};
+use quick_base_module::{InitError, Module, ModuleWithOptions, register};
 
-use crate::error::EnvError;
+use crate::error::Error;
 
 /// Loaded environment configuration: merged TOML tables with `@enc(...)`
 /// values decrypted and placeholders resolved.
@@ -40,7 +40,7 @@ impl EnvOptions {
 
 impl Module for Env {
     const NAME: &'static str = "env";
-    type Error = EnvError;
+    type Error = Error;
 
     fn bootstrap() -> Result<Self, Self::Error> {
         <Self as ModuleWithOptions>::bootstrap_with(EnvOptions::new())
@@ -70,7 +70,7 @@ impl ModuleWithOptions for Env {
 /// Use [`init_with_key`] to pass a fallback decryption key, [`Env::init_with_options`]
 /// to pass [`EnvOptions`] directly, or [`init_with`] to register an already
 /// loaded configuration. Equivalent to `<Env as Module>::init()`.
-pub fn init() -> Result<&'static Env, ModuleInitError<EnvError>> {
+pub fn init() -> Result<&'static Env, InitError<Error>> {
     <Env as Module>::init()
 }
 
@@ -81,7 +81,7 @@ pub fn init() -> Result<&'static Env, ModuleInitError<EnvError>> {
 /// `[env].key`; configuration keys always take priority. Idempotent: when the
 /// configuration is already registered, the existing instance is returned
 /// without reloading.
-pub fn init_with_key(key: &str) -> Result<&'static Env, ModuleInitError<EnvError>> {
+pub fn init_with_key(key: &str) -> Result<&'static Env, InitError<Error>> {
     <Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))
 }
 
@@ -95,15 +95,15 @@ pub fn global() -> &'static Env {
 
 /// Registers an already loaded configuration as the process-wide one.
 ///
-/// Fails with [`ModuleInitError::Registry`] when the module name is already
+/// Fails with [`InitError::Registry`] when the module name is already
 /// registered.
-pub fn init_with(environment: Env) -> Result<&'static Env, ModuleInitError<EnvError>> {
-    register(Env::NAME, environment).map_err(ModuleInitError::Registry)
+pub fn init_with(environment: Env) -> Result<&'static Env, InitError<Error>> {
+    register(Env::NAME, environment).map_err(InitError::Registry)
 }
 
 #[cfg(test)]
 mod test {
-    use quick_base_module::{Module, ModuleInitError, RegistryError};
+    use quick_base_module::{Error as RegistryError, InitError, Module};
 
     use super::*;
     use crate::test_support::{TempDir, ensure_eq};
@@ -131,7 +131,7 @@ mod test {
         // No env.toml next to the test binary: init() fails and the failure
         // is not registered.
         match init() {
-            Err(ModuleInitError::Module(EnvError::FileNotFound { .. })) => {}
+            Err(InitError::Module(Error::FileNotFound { .. })) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
         }
 
@@ -166,7 +166,7 @@ mod test {
         }
 
         match init_with(load(&dir)?) {
-            Err(ModuleInitError::Registry(RegistryError::AlreadyRegistered { module })) => {
+            Err(InitError::Registry(RegistryError::AlreadyRegistered { module })) => {
                 ensure_eq(module, Env::NAME)?;
             }
             other => return Err(format!("expected AlreadyRegistered, got {other:?}")),

@@ -50,5 +50,5 @@ mod module;
 #[cfg(test)]
 mod test_support;
 
-pub use error::MysqlError;
+pub use error::Error;
 pub use module::{Mysql, global, init};

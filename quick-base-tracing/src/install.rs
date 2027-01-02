@@ -9,37 +9,37 @@ use tracing_subscriber::layer::{Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
 use crate::config::{Ansi, Config, FileConfig, FormatConfig, Output};
-use crate::error::{TracingError, config_error};
+use crate::error::{Error, config_error};
 use crate::format::TimestampTimer;
 use crate::rolling::{RollingWriter, SharedWriter};
 
-pub(crate) fn install(config: &Config) -> Result<(), TracingError> {
+pub(crate) fn install(config: &Config) -> Result<(), Error> {
     let filter = build_filter(config)?;
     let registry = tracing_subscriber::registry().with(filter);
     match config.output {
         Output::Console => {
             let subscriber = registry.with(console_layer(&config.console));
             tracing::subscriber::set_global_default(subscriber)
-                .map_err(|_| TracingError::AlreadyInitialized)?;
+                .map_err(|_| Error::AlreadyInitialized)?;
         }
         Output::File => {
             let file = file_layer(&config.file)?;
             let subscriber = registry.with(file);
             tracing::subscriber::set_global_default(subscriber)
-                .map_err(|_| TracingError::AlreadyInitialized)?;
+                .map_err(|_| Error::AlreadyInitialized)?;
         }
         Output::Both => {
             let console = console_layer(&config.console);
             let file = file_layer(&config.file)?;
             let subscriber = registry.with(console).with(file);
             tracing::subscriber::set_global_default(subscriber)
-                .map_err(|_| TracingError::AlreadyInitialized)?;
+                .map_err(|_| Error::AlreadyInitialized)?;
         }
     }
     Ok(())
 }
 
-fn build_filter(config: &Config) -> Result<EnvFilter, TracingError> {
+fn build_filter(config: &Config) -> Result<EnvFilter, Error> {
     let specification = if config.filter.is_empty() {
         config.level.clone()
     } else {
@@ -69,7 +69,7 @@ where
         .with_line_number(config.source)
 }
 
-fn file_layer<S>(config: &FileConfig) -> Result<impl Layer<S> + Send + Sync, TracingError>
+fn file_layer<S>(config: &FileConfig) -> Result<impl Layer<S> + Send + Sync, Error>
 where
     S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
 {

@@ -49,6 +49,6 @@ mod placeholder;
 #[cfg(test)]
 mod test_support;
 
-pub use error::EnvError;
+pub use error::Error;
 pub use loader::EnvBuilder;
 pub use module::{Env, EnvOptions, global, init, init_with, init_with_key};

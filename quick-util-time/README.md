@@ -2,7 +2,7 @@
 
 Time utilities for server-side development, working in UTC only. No local timezone or timezone database is used. `chrono` types are re-exported as `DateTime` and `Utc`, so callers do not need to depend on `chrono` directly.
 
-Parsing and formatting never panic: malformed input or patterns return `TimeError`.
+Parsing and formatting never panic: malformed input or patterns return `Error`.
 
 ## Install
 
@@ -36,9 +36,9 @@ format_duration(duration);                                   // "1h 30m"
 ## Behavior notes
 
 - **UTC only.** `now()` returns `DateTime<Utc>`; `format` renders in UTC with a chrono strftime pattern.
-- **Parsing never assumes a timezone.** RFC 3339 input carries its own offset and is converted to UTC. Pattern-based parsing requires the pattern to contain an offset specifier (`%z`, `%:z`, …) or a Unix timestamp (`%s`); otherwise it returns `TimeError::MissingTimezone`. `%Z` timezone names return `ParseFailed`.
+- **Parsing never assumes a timezone.** RFC 3339 input carries its own offset and is converted to UTC. Pattern-based parsing requires the pattern to contain an offset specifier (`%z`, `%:z`, …) or a Unix timestamp (`%s`); otherwise it returns `Error::MissingTimezone`. `%Z` timezone names return `ParseFailed`.
 - **Durations** use compact units `d`, `h`, `m`, `s`, `ms`, `µs`/`us`, `ns`, e.g. `2d 3h`, `1s 500ms`, `250ms`. `format_duration` emits non-zero components in descending order separated by single spaces; zero formats as `0s`.
-- **Errors** are reported through `TimeError`: `InvalidRfc3339`, `InvalidFormat`, `ParseFailed`, `MissingTimezone`, `OutOfRange`, `InvalidDuration`, `DurationOverflow`.
+- **Errors** are reported through `Error`: `InvalidRfc3339`, `InvalidFormat`, `ParseFailed`, `MissingTimezone`, `OutOfRange`, `InvalidDuration`, `DurationOverflow`.
 
 ## API
 

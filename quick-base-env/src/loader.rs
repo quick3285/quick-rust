@@ -9,7 +9,7 @@ use toml::Value;
 
 use crate::cli;
 use crate::crypto;
-use crate::error::EnvError;
+use crate::error::Error;
 use crate::module::Env;
 use crate::placeholder::{Resolver, substitute_value};
 
@@ -80,7 +80,7 @@ impl EnvBuilder {
     }
 
     /// Loads and resolves the configuration.
-    pub fn load(self) -> Result<Env, EnvError> {
+    pub fn load(self) -> Result<Env, Error> {
         let args = match self.args {
             Some(args) => args,
             None => std::env::args_os()
@@ -108,11 +108,11 @@ fn process_os_env() -> HashMap<String, String> {
         .collect()
 }
 
-fn default_directory() -> Result<PathBuf, EnvError> {
+fn default_directory() -> Result<PathBuf, Error> {
     let executable =
-        std::env::current_exe().map_err(|error| EnvError::ExecutablePath(error.to_string()))?;
+        std::env::current_exe().map_err(|error| Error::ExecutablePath(error.to_string()))?;
     executable.parent().map(Path::to_path_buf).ok_or_else(|| {
-        EnvError::ExecutablePath(format!("{} has no parent directory", executable.display()))
+        Error::ExecutablePath(format!("{} has no parent directory", executable.display()))
     })
 }
 
@@ -121,7 +121,7 @@ fn load(
     args: Vec<String>,
     os_env: HashMap<String, String>,
     init_key: Option<&str>,
-) -> Result<Env, EnvError> {
+) -> Result<Env, Error> {
     let cli = cli::parse(args)?;
     let base_dir = match cli.path.clone().or(default_dir) {
         Some(dir) => dir,
@@ -150,7 +150,7 @@ fn load(
     for entry in &merged_files {
         let resolved = resolver.substitute(entry)?;
         if resolved.is_empty() {
-            return Err(EnvError::InvalidFiles {
+            return Err(Error::InvalidFiles {
                 file: main_path.clone(),
             });
         }
@@ -167,7 +167,7 @@ fn load(
         let table = parse_toml(import_path, &text)?;
         let section = env_section(&table, import_path)?;
         if section.contains_key(FILES_KEY) {
-            return Err(EnvError::NestedFiles {
+            return Err(Error::NestedFiles {
                 file: import_path.clone(),
             });
         }
@@ -202,65 +202,65 @@ fn load(
     Ok(Env::new(merged, name, directory))
 }
 
-fn read_file(path: &Path) -> Result<String, EnvError> {
+fn read_file(path: &Path) -> Result<String, Error> {
     fs::read_to_string(path).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => EnvError::FileNotFound {
+        io::ErrorKind::NotFound => Error::FileNotFound {
             path: path.to_path_buf(),
         },
-        _ => EnvError::Io {
+        _ => Error::Io {
             path: path.to_path_buf(),
             message: error.to_string(),
         },
     })
 }
 
-fn canonicalize(path: &Path) -> Result<PathBuf, EnvError> {
+fn canonicalize(path: &Path) -> Result<PathBuf, Error> {
     fs::canonicalize(path).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => EnvError::FileNotFound {
+        io::ErrorKind::NotFound => Error::FileNotFound {
             path: path.to_path_buf(),
         },
-        _ => EnvError::Io {
+        _ => Error::Io {
             path: path.to_path_buf(),
             message: error.to_string(),
         },
     })
 }
 
-fn parse_toml(path: &Path, text: &str) -> Result<toml::Table, EnvError> {
-    toml::from_str::<toml::Table>(text).map_err(|error| EnvError::Toml {
+fn parse_toml(path: &Path, text: &str) -> Result<toml::Table, Error> {
+    toml::from_str::<toml::Table>(text).map_err(|error| Error::Toml {
         path: path.to_path_buf(),
         message: error.to_string(),
     })
 }
 
-fn env_section(table: &toml::Table, file: &Path) -> Result<toml::Table, EnvError> {
+fn env_section(table: &toml::Table, file: &Path) -> Result<toml::Table, Error> {
     match table.get(ENV_SECTION) {
         None => Ok(toml::Table::new()),
         Some(Value::Table(section)) => Ok(section.clone()),
-        Some(_) => Err(EnvError::InvalidSection {
+        Some(_) => Err(Error::InvalidSection {
             file: file.to_path_buf(),
         }),
     }
 }
 
-fn declared_files(section: &toml::Table, file: &Path) -> Result<(bool, Vec<String>), EnvError> {
+fn declared_files(section: &toml::Table, file: &Path) -> Result<(bool, Vec<String>), Error> {
     let Some(value) = section.get(FILES_KEY) else {
         return Ok((false, Vec::new()));
     };
     let Value::Array(items) = value else {
-        return Err(EnvError::InvalidFiles {
+        return Err(Error::InvalidFiles {
             file: file.to_path_buf(),
         });
     };
     let mut entries = Vec::with_capacity(items.len());
     for item in items {
         let Some(text) = item.as_str() else {
-            return Err(EnvError::InvalidFiles {
+            return Err(Error::InvalidFiles {
                 file: file.to_path_buf(),
             });
         };
         if text.is_empty() {
-            return Err(EnvError::InvalidFiles {
+            return Err(Error::InvalidFiles {
                 file: file.to_path_buf(),
             });
         }
@@ -269,7 +269,7 @@ fn declared_files(section: &toml::Table, file: &Path) -> Result<(bool, Vec<Strin
     Ok((true, entries))
 }
 
-fn collect_cli_files(vars: &[(String, String)]) -> Result<Vec<String>, EnvError> {
+fn collect_cli_files(vars: &[(String, String)]) -> Result<Vec<String>, Error> {
     let mut entries = Vec::new();
     for (key, value) in vars {
         if key == FILES_KEY {
@@ -279,16 +279,16 @@ fn collect_cli_files(vars: &[(String, String)]) -> Result<Vec<String>, EnvError>
     Ok(entries)
 }
 
-fn split_cli_list(key: &str, value: &str) -> Result<Vec<String>, EnvError> {
+fn split_cli_list(key: &str, value: &str) -> Result<Vec<String>, Error> {
     let argument = format!("--env:{key}={value}");
     if value.is_empty() {
-        return Err(EnvError::InvalidArgument { argument });
+        return Err(Error::InvalidArgument { argument });
     }
     let mut items = Vec::new();
     for part in value.split(',') {
         let trimmed = part.trim();
         if trimmed.is_empty() {
-            return Err(EnvError::InvalidArgument { argument });
+            return Err(Error::InvalidArgument { argument });
         }
         items.push(trimmed.to_string());
     }
@@ -331,7 +331,7 @@ enum Coercion {
 fn apply_cli_vars(
     env_table: &mut toml::Table,
     vars: &[(String, String)],
-) -> Result<Vec<(String, Coercion)>, EnvError> {
+) -> Result<Vec<(String, Coercion)>, Error> {
     let mut declared: Vec<(String, Value)> = Vec::new();
     for (key, _) in vars {
         if key == FILES_KEY || declared.iter().any(|(existing, _)| existing == key) {
@@ -400,10 +400,7 @@ fn apply_cli_vars(
     Ok(coercions)
 }
 
-fn apply_coercions(
-    table: &mut toml::Table,
-    coercions: &[(String, Coercion)],
-) -> Result<(), EnvError> {
+fn apply_coercions(table: &mut toml::Table, coercions: &[(String, Coercion)]) -> Result<(), Error> {
     let Some(Value::Table(section)) = table.get_mut(ENV_SECTION) else {
         return Ok(());
     };
@@ -437,7 +434,7 @@ fn apply_coercions(
     Ok(())
 }
 
-fn parse_scalar(text: &str, kind: ScalarKind, path: &str) -> Result<Value, EnvError> {
+fn parse_scalar(text: &str, kind: ScalarKind, path: &str) -> Result<Value, Error> {
     match kind {
         ScalarKind::Integer => text
             .parse::<i64>()
@@ -464,8 +461,8 @@ fn kind_expected(kind: ScalarKind) -> &'static str {
     }
 }
 
-fn type_mismatch(key: &str, expected: &str) -> EnvError {
-    EnvError::TypeMismatch {
+fn type_mismatch(key: &str, expected: &str) -> Error {
+    Error::TypeMismatch {
         key: key.to_string(),
         expected: expected.to_string(),
     }
@@ -506,15 +503,11 @@ mod test {
         key
     }
 
-    fn load_in(dir: &TempDir, args: &[&str]) -> Result<Env, EnvError> {
+    fn load_in(dir: &TempDir, args: &[&str]) -> Result<Env, Error> {
         load_with_env(dir, args, &[])
     }
 
-    fn load_with_env(
-        dir: &TempDir,
-        args: &[&str],
-        os_env: &[(&str, &str)],
-    ) -> Result<Env, EnvError> {
+    fn load_with_env(dir: &TempDir, args: &[&str], os_env: &[(&str, &str)]) -> Result<Env, Error> {
         EnvBuilder::new()
             .path(dir.path())
             .args(args.iter().map(|item| item.to_string()))
@@ -526,7 +519,7 @@ mod test {
             .load()
     }
 
-    fn load_with_init_key(dir: &TempDir, init_key: Option<&str>) -> Result<Env, EnvError> {
+    fn load_with_init_key(dir: &TempDir, init_key: Option<&str>) -> Result<Env, Error> {
         let mut builder = EnvBuilder::new()
             .path(dir.path())
             .args(Vec::<String>::new())
@@ -648,7 +641,7 @@ host = "prod"
         dir.write("env.toml", "[env]\nfiles = [\"sub.toml\"]\n")?;
         dir.write("sub.toml", "[env]\nfiles = []\n")?;
         match load_in(&dir, &[]) {
-            Err(EnvError::NestedFiles { .. }) => Ok(()),
+            Err(Error::NestedFiles { .. }) => Ok(()),
             other => Err(format!("expected NestedFiles, got {other:?}")),
         }
     }
@@ -737,7 +730,7 @@ greeting = "hello ${env.name}"
             .os_env(Vec::<(String, String)>::new())
             .load()
         {
-            Err(EnvError::TypeMismatch { key, expected }) => {
+            Err(Error::TypeMismatch { key, expected }) => {
                 ensure_eq(key.as_str(), "env.port")?;
                 ensure_eq(expected.as_str(), "integer")?;
                 Ok(())
@@ -780,31 +773,31 @@ greeting = "hello ${env.name}"
     fn reports_configuration_errors() -> Result<(), String> {
         let dir = TempDir::new()?;
         match load_in(&dir, &[]) {
-            Err(EnvError::FileNotFound { .. }) => {}
+            Err(Error::FileNotFound { .. }) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
         }
 
         dir.write("env.toml", "not = [valid\n")?;
         match load_in(&dir, &[]) {
-            Err(EnvError::Toml { .. }) => {}
+            Err(Error::Toml { .. }) => {}
             other => return Err(format!("expected Toml, got {other:?}")),
         }
 
         dir.write("env.toml", "env = \"oops\"\n")?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidSection { .. }) => {}
+            Err(Error::InvalidSection { .. }) => {}
             other => return Err(format!("expected InvalidSection, got {other:?}")),
         }
 
         dir.write("env.toml", "[env]\nfiles = \"a.toml\"\n")?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidFiles { .. }) => {}
+            Err(Error::InvalidFiles { .. }) => {}
             other => return Err(format!("expected InvalidFiles, got {other:?}")),
         }
 
         dir.write("env.toml", "[env]\nfiles = [\"missing.toml\"]\n")?;
         match load_in(&dir, &[]) {
-            Err(EnvError::FileNotFound { .. }) => {}
+            Err(Error::FileNotFound { .. }) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
         }
         Ok(())
@@ -966,7 +959,7 @@ url = "mysql://user:${{env.password}}@db/app"
             &format!("[env]\nkey = \"{too_long}\"\n\n[db]\npassword = \"@enc({payload})\"\n"),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidKey { .. }) => {}
+            Err(Error::InvalidKey { .. }) => {}
             other => return Err(format!("expected InvalidKey, got {other:?}")),
         }
         Ok(())
@@ -1035,7 +1028,7 @@ url = "mysql://user:${{env.password}}@db/app"
 
         let too_long = "k".repeat(33);
         match load_with_init_key(&dir, Some(too_long.as_str())) {
-            Err(EnvError::InvalidKey { message }) => {
+            Err(Error::InvalidKey { message }) => {
                 if !message.contains("init key") {
                     return Err(format!("expected init key context, got: {message}"));
                 }
@@ -1043,7 +1036,7 @@ url = "mysql://user:${{env.password}}@db/app"
             other => return Err(format!("expected InvalidKey, got {other:?}")),
         }
         match load_with_init_key(&dir, Some("")) {
-            Err(EnvError::InvalidKey { .. }) => {}
+            Err(Error::InvalidKey { .. }) => {}
             other => return Err(format!("expected InvalidKey, got {other:?}")),
         }
         Ok(())
@@ -1119,7 +1112,7 @@ url = "mysql://user:${{env.password}}@db/app"
         // No key configured: the built-in default key does not match.
         dir.write("env.toml", &format!("[db]\npassword = \"{cipher}\"\n"))?;
         match load_in(&dir, &[]) {
-            Err(EnvError::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
+            Err(Error::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
             other => return Err(format!("expected DecryptionFailed, got {other:?}")),
         }
 
@@ -1129,7 +1122,7 @@ url = "mysql://user:${{env.password}}@db/app"
             &format!("[env]\nkey = \"{too_long}\"\n\n[db]\npassword = \"{cipher}\"\n"),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidKey { .. }) => {}
+            Err(Error::InvalidKey { .. }) => {}
             other => return Err(format!("expected InvalidKey, got {other:?}")),
         }
 
@@ -1138,7 +1131,7 @@ url = "mysql://user:${{env.password}}@db/app"
             &format!("[env]\nkeyFile = \"missing.key\"\n\n[db]\npassword = \"{cipher}\"\n"),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::FileNotFound { .. }) => {}
+            Err(Error::FileNotFound { .. }) => {}
             other => return Err(format!("expected FileNotFound, got {other:?}")),
         }
 
@@ -1148,7 +1141,7 @@ url = "mysql://user:${{env.password}}@db/app"
             &format!("[env]\nkey = \"{wrong_key}\"\n\n[db]\npassword = \"{cipher}\"\n"),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
+            Err(Error::DecryptionFailed { key, .. }) => ensure_eq(key.as_str(), "db.password")?,
             other => return Err(format!("expected DecryptionFailed, got {other:?}")),
         }
 
@@ -1160,7 +1153,7 @@ url = "mysql://user:${{env.password}}@db/app"
             ),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+            Err(Error::InvalidEncryptedValue { key, .. }) => {
                 ensure_eq(key.as_str(), "db.password")?;
             }
             other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),
@@ -1173,7 +1166,7 @@ url = "mysql://user:${{env.password}}@db/app"
             ),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+            Err(Error::InvalidEncryptedValue { key, .. }) => {
                 ensure_eq(key.as_str(), "db.password")?;
             }
             other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),
@@ -1186,7 +1179,7 @@ url = "mysql://user:${{env.password}}@db/app"
             ),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidKey { message }) => {
+            Err(Error::InvalidKey { message }) => {
                 if !message.contains("db.password") {
                     return Err(format!("expected path in message, got {message}"));
                 }
@@ -1201,7 +1194,7 @@ url = "mysql://user:${{env.password}}@db/app"
             ),
         )?;
         match load_in(&dir, &[]) {
-            Err(EnvError::InvalidEncryptedValue { key, .. }) => {
+            Err(Error::InvalidEncryptedValue { key, .. }) => {
                 ensure_eq(key.as_str(), "db.password")?;
             }
             other => return Err(format!("expected InvalidEncryptedValue, got {other:?}")),

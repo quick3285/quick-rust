@@ -2,7 +2,7 @@ use std::fmt;
 
 /// Error returned when a time value cannot be parsed, formatted, or converted.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TimeError {
+pub enum Error {
     /// Input is not a valid RFC 3339 timestamp.
     InvalidRfc3339,
     /// The strftime pattern contains an invalid specifier.
@@ -19,7 +19,7 @@ pub enum TimeError {
     DurationOverflow,
 }
 
-impl fmt::Display for TimeError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRfc3339 => formatter.write_str("invalid RFC 3339 timestamp"),
@@ -35,4 +35,4 @@ impl fmt::Display for TimeError {
     }
 }
 
-impl std::error::Error for TimeError {}
+impl std::error::Error for Error {}

@@ -8,8 +8,8 @@ Dependencies: `quick-db`, `quick-base-env`, `quick-base-module`, `sqlx` (interna
 
 | File | Responsibility |
 | --- | --- |
-| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `Mysql`, `MysqlError`), value-decoding docs |
-| `src/error.rs` | `MysqlError`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
+| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `Mysql`, `Error`), value-decoding docs |
+| `src/error.rs` | `Error`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
 | `src/config.rs` | `Config` / `ScopeConfig` / `SslMode`: `[mysql]` and `[mysql.<scope>]` parsing, defaults, validation, duration parsing |
 | `src/decode.rs` | `ColumnKind`, `classify(type_name)`, `decode_row(&MySqlRow) -> OwnedRow` |
 | `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
@@ -46,11 +46,11 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 - `[mysql]` is the default scope, selected with `scope = None` (`Pool::connect()`, or `Pool::connect_driver("mysql")` when `"mysql"` is not the default driver).
 - A sub-table `[mysql.<scope>]` defines a named scope, selected with `scope = Some("<scope>")` (`Pool::connect_with_scope(Some("<scope>"))` or `Pool::connect_driver_with_scope("mysql", Some("<scope>"))`); its present keys override the values inherited from `[mysql]`, while absent keys keep the base value.
 - `<scope>` must contain only letters, digits, `_`, `-`, and must not collide with a field name of `[mysql]`. `main` and `default` are ordinary names, not aliases.
-- An unknown scope fails with `MysqlError::UnknownScope` (wrapped as `quick_db::DatabaseError::Backend`).
+- An unknown scope fails with `Error::UnknownScope` (wrapped as `quick_db::DatabaseError::Backend`).
 
 ## Driver startup and registration
 
-- `quick_db_mysql::init() -> Result<&'static Mysql, ModuleInitError<MysqlError>>`: requires `quick_base_env::init()` first; `Mysql` implements `quick_base_module::Module` (`NAME = "mysql"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `MysqlError::Register`.
+- `quick_db_mysql::init() -> Result<&'static Mysql, InitError<Error>>`: requires `quick_base_env::init()` first; `Mysql` implements `quick_base_module::Module` (`NAME = "mysql"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `Error::Register`.
 - `quick_db_mysql::global() -> &'static Mysql`: returns the registered handle via `Module::global`; panics when `init()` was not called (R-030 pattern).
 - `quick_db::Pool::connect()` (when `"mysql"` is the default driver) / `Pool::connect_driver("mysql")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("mysql", Some(scope))` → `Mysql::connect(scope)` → resolve scope → `MySqlPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 
@@ -80,7 +80,7 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 | any other type name | `Text` or `Bytes` | falls back to raw bytes; UTF-8 valid → `Text`, otherwise `Bytes` |
 | SQL `NULL` (or zero dates, per `ValueRef::is_null`) | `Null` | |
 
-Decode failures return `quick_db::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `MysqlError::Decode { column, message }`.
+Decode failures return `quick_db::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `Error::Decode { column, message }`.
 
 Time zones: the session `time_zone` is fixed to UTC — `sqlx`'s `MySqlConnectOptions` defaults to `timezone = Some("+00:00")`, and `connect_options()` does not override it (there is no time zone config key). Decoded `DATE` / `TIME` / `DATETIME` / `TIMESTAMP` values are offset-less `Text` (`NaiveDate` / `MySqlTime` / `NaiveDateTime`), never converted to local time. `DATETIME` is a literal unaffected by the session time zone (what the writer wrote is what you read); `TIMESTAMP` is stored as UTC and converted to the session time zone on read, so the text is a UTC literal. Bound values are text as well, so text written into `TIMESTAMP` is interpreted in UTC.
 
@@ -88,10 +88,10 @@ Time zones: the session `time_zone` is fixed to UTC — `sqlx`'s `MySqlConnectOp
 
 | Item | Purpose |
 | --- | --- |
-| `init() -> Result<&'static Mysql, ModuleInitError<MysqlError>>` | Parse `[mysql]`, register handle in module registry, register `"mysql"` driver |
+| `init() -> Result<&'static Mysql, InitError<Error>>` | Parse `[mysql]`, register handle in module registry, register `"mysql"` driver |
 | `global() -> &'static Mysql` | Registered handle; panics before `init()` |
 | `Mysql` | Driver handle; implements `quick_base_module::Module` and `quick_db::Driver`; `dialect() -> Dialect` |
-| `MysqlError` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
+| `Error` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
 
 ## Tests
 

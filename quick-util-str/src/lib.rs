@@ -4,7 +4,7 @@
 //! never by panics. The random string helpers are the exception to the error-free style:
 //! [`random`] / [`random_digit`] are infallible pseudo-random helpers, while
 //! [`secure_random`] / [`secure_random_digit`] read the operating system random
-//! source and return [`RandomError`] when it is unavailable. Truncation and width functions count Unicode scalar
+//! source and return [`Error`] when it is unavailable. Truncation and width functions count Unicode scalar
 //! values; combining marks and ZWJ emoji sequences are not treated as one
 //! grapheme cluster. Case conversion applies ASCII mapping only and leaves
 //! non-ASCII characters unchanged.
@@ -37,7 +37,7 @@ pub use join::{
     starts_with_ignore_case, strip_prefix_ignore_case, strip_suffix_ignore_case,
 };
 pub use mask::{mask, mask_all, mask_all_with, mask_by_width, mask_with};
-pub use random::{RandomError, random, random_digit, secure_random, secure_random_digit};
+pub use random::{Error, random, random_digit, secure_random, secure_random_digit};
 pub use split::{rsplit_once, split, split_non_empty, split_once, split_whitespace};
 pub use truncate::{
     take_last_lines, take_lines, take_prefix, take_suffix, truncate_middle, truncate_to_width,

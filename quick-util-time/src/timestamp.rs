@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::TimeError;
+use crate::Error;
 
 /// Returns the current UTC time.
 pub fn now() -> DateTime<Utc> {
@@ -21,16 +21,16 @@ pub fn unix_millis(time: DateTime<Utc>) -> i64 {
 
 /// Builds a UTC time from seconds since the Unix epoch.
 ///
-/// Returns [`TimeError::OutOfRange`] when the value cannot be represented.
-pub fn from_unix_seconds(seconds: i64) -> Result<DateTime<Utc>, TimeError> {
-    DateTime::from_timestamp(seconds, 0).ok_or(TimeError::OutOfRange)
+/// Returns [`Error::OutOfRange`] when the value cannot be represented.
+pub fn from_unix_seconds(seconds: i64) -> Result<DateTime<Utc>, Error> {
+    DateTime::from_timestamp(seconds, 0).ok_or(Error::OutOfRange)
 }
 
 /// Builds a UTC time from milliseconds since the Unix epoch.
 ///
-/// Returns [`TimeError::OutOfRange`] when the value cannot be represented.
-pub fn from_unix_millis(millis: i64) -> Result<DateTime<Utc>, TimeError> {
-    DateTime::from_timestamp_millis(millis).ok_or(TimeError::OutOfRange)
+/// Returns [`Error::OutOfRange`] when the value cannot be represented.
+pub fn from_unix_millis(millis: i64) -> Result<DateTime<Utc>, Error> {
+    DateTime::from_timestamp_millis(millis).ok_or(Error::OutOfRange)
 }
 
 #[cfg(test)]
@@ -44,7 +44,7 @@ mod test {
         ensure(unix_seconds(time) == 1_700_000_000, "seconds round-trip")?;
         ensure(unix_millis(time) == 1_700_000_000_000, "millis conversion")?;
         ensure(
-            from_unix_seconds(i64::MAX) == Err(TimeError::OutOfRange),
+            from_unix_seconds(i64::MAX) == Err(Error::OutOfRange),
             "i64::MAX is out of range",
         )?;
         Ok(())
@@ -55,7 +55,7 @@ mod test {
         let time = from_unix_millis(1_700_000_000_123).map_err(|error| error.to_string())?;
         ensure(unix_millis(time) == 1_700_000_000_123, "millis round-trip")?;
         ensure(
-            from_unix_millis(i64::MAX) == Err(TimeError::OutOfRange),
+            from_unix_millis(i64::MAX) == Err(Error::OutOfRange),
             "i64::MAX millis is out of range",
         )?;
         Ok(())

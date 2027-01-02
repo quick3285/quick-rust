@@ -8,8 +8,8 @@ Dependencies: `quick-db`, `quick-base-env`, `quick-base-module`, `sqlx` (interna
 
 | File | Responsibility |
 | --- | --- |
-| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `Postgres`, `PostgresError`), value-decoding docs |
-| `src/error.rs` | `PostgresError`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
+| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `Postgres`, `Error`), value-decoding docs |
+| `src/error.rs` | `Error`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
 | `src/config.rs` | `Config` / `ScopeConfig` / `SslMode`: `[postgres]` and `[postgres.<scope>]` parsing, defaults, validation, duration parsing |
 | `src/decode.rs` | `ColumnKind`, `classify(type_name)`, `decode_row(&PgRow) -> OwnedRow` |
 | `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
@@ -49,11 +49,11 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 - `[postgres]` is the default scope, selected with `scope = None` (`Pool::connect()`, or `Pool::connect_driver("postgres")` when `"postgres"` is not the default driver).
 - A sub-table `[postgres.<scope>]` defines a named scope, selected with `scope = Some("<scope>")` (`Pool::connect_with_scope(Some("<scope>"))` or `Pool::connect_driver_with_scope("postgres", Some("<scope>"))`); its present keys override the values inherited from `[postgres]`, while absent keys keep the base value.
 - `<scope>` must contain only letters, digits, `_`, `-`, and must not collide with a field name of `[postgres]`. `main` and `default` are ordinary names, not aliases.
-- An unknown scope fails with `PostgresError::UnknownScope` (wrapped as `quick_db::DatabaseError::Backend`).
+- An unknown scope fails with `Error::UnknownScope` (wrapped as `quick_db::DatabaseError::Backend`).
 
 ## Driver startup and registration
 
-- `quick_db_postgres::init() -> Result<&'static Postgres, ModuleInitError<PostgresError>>`: requires `quick_base_env::init()` first; `Postgres` implements `quick_base_module::Module` (`NAME = "postgres"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
+- `quick_db_postgres::init() -> Result<&'static Postgres, InitError<Error>>`: requires `quick_base_env::init()` first; `Postgres` implements `quick_base_module::Module` (`NAME = "postgres"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `Error::Register`.
 - `quick_db_postgres::global() -> &'static Postgres`: returns the registered handle via `Module::global`; panics when `init()` was not called (R-030 pattern).
 - `quick_db::Pool::connect()` (when `"postgres"` is the default driver) / `Pool::connect_driver("postgres")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("postgres", Some(scope))` → `Postgres::connect(scope)` → resolve scope → `PgPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 
@@ -88,7 +88,7 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 | any other type name | `Text` or `Bytes` | unsupported types (arrays `_text` / `_int4`, ranges, `INTERVAL`, enums, composites, geometry, ...) fall back to raw bytes; UTF-8 valid → `Text`, otherwise `Bytes` |
 | SQL `NULL` (`ValueRef::is_null`) | `Null` | |
 
-Decode failures return `quick_db::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `PostgresError::Decode { column, message }`.
+Decode failures return `quick_db::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `Error::Decode { column, message }`.
 
 Time zones: every pooled connection sets the session `TimeZone` to UTC through the startup option `-c TimeZone=UTC` (`connect_options()` calls `PgConnectOptions::options([("TimeZone", "UTC")])`; there is no time zone config key). `TIMESTAMPTZ` is decoded as `DateTime<Utc>` and rendered with an explicit `+00:00` offset regardless of the session time zone; `TIMESTAMP` is decoded as `NaiveDateTime` (literal, no offset, not converted); `DATE` / `TIME` have no zone; `TIMETZ` keeps the offset stored with the value. Bound values are text, so text written into `TIMESTAMPTZ` without an offset is interpreted in the session time zone (UTC), while text with an explicit offset is converted to that instant; text written into `TIMESTAMP` is stored as a literal.
 
@@ -96,10 +96,10 @@ Time zones: every pooled connection sets the session `TimeZone` to UTC through t
 
 | Item | Purpose |
 | --- | --- |
-| `init() -> Result<&'static Postgres, ModuleInitError<PostgresError>>` | Parse `[postgres]`, register handle in module registry, register `"postgres"` driver |
+| `init() -> Result<&'static Postgres, InitError<Error>>` | Parse `[postgres]`, register handle in module registry, register `"postgres"` driver |
 | `global() -> &'static Postgres` | Registered handle; panics before `init()` |
 | `Postgres` | Driver handle; implements `quick_base_module::Module` and `quick_db::Driver`; `dialect() -> Dialect` |
-| `PostgresError` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
+| `Error` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
 
 ## Tests
 

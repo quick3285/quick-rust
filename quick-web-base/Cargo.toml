@@ -1,0 +1,21 @@
+[package]
+name = "quick-web-base"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum = "0.8"
+quick-base-env = { path = "../quick-base-env", version = "0.1.0" }
+quick-base-lang = { path = "../quick-base-lang", version = "0.1.0" }
+quick-base-module = { path = "../quick-base-module", version = "0.1.0" }
+quick-base-tracing = { path = "../quick-base-tracing", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = [
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }

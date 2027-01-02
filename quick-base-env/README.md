@@ -109,7 +109,7 @@ quick-base-env = { path = "quick-base-env" }
 Install the configuration once at the start of `main` with `init()` (or `init_with_key(key)` / `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))` to pass a fallback decryption key), then read it anywhere through `global()`, which returns `&'static Env` directly:
 
 ```rust
-fn main() -> Result<(), quick_base_env::EnvError> {
+fn main() -> Result<(), quick_base_env::Error> {
     quick_base_env::init()?; // load env.toml and register the process-wide configuration
     let env = quick_base_env::global();
     println!("{}", env.get_string("server.host")?);
@@ -117,14 +117,14 @@ fn main() -> Result<(), quick_base_env::EnvError> {
 }
 ```
 
-`init()` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the registered configuration without reloading. A failed load is not registered. `Env` implements `quick_base_module::Module` (default construction) and `quick_base_module::ModuleWithOptions` with `type Options = EnvOptions`: `bootstrap_with(options)` loads the configuration, using `options.key()` as a fallback decryption key when present. `init_with_key(key)` is a semantic helper equivalent to `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`; without a key the built-in default key is used, and configuration keys always take priority. `init_with(environment)` registers an already loaded configuration and fails with `ModuleInitError::Registry(RegistryError::AlreadyRegistered { .. })` when one is already registered. `quick_base_env::init()` / `global()` and `<Env as Module>::init()` / `global()` are both supported and equivalent, and the same value is available through `quick_base_module::get::<Env>("env")`. Calling `global()` before any configuration is registered panics; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
+`init()` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the registered configuration without reloading. A failed load is not registered. `Env` implements `quick_base_module::Module` (default construction) and `quick_base_module::ModuleWithOptions` with `type Options = EnvOptions`: `bootstrap_with(options)` loads the configuration, using `options.key()` as a fallback decryption key when present. `init_with_key(key)` is a semantic helper equivalent to `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`; without a key the built-in default key is used, and configuration keys always take priority. `init_with(environment)` registers an already loaded configuration and fails with `InitError::Registry(Error::AlreadyRegistered { .. })` when one is already registered. `quick_base_env::init()` / `global()` and `<Env as Module>::init()` / `global()` are both supported and equivalent, and the same value is available through `quick_base_module::get::<Env>("env")`. Calling `global()` before any configuration is registered panics; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
 
 ### Explicit loading
 
 ```rust
 use quick_base_env::Env;
 
-fn main() -> Result<(), quick_base_env::EnvError> {
+fn main() -> Result<(), quick_base_env::Error> {
     let env = Env::load()?;
     let host = env.get_string("server.host")?;
     let port = env.get_i64("server.port")?;
@@ -153,7 +153,7 @@ let env = quick_base_env::Env::builder()
 
 ## Errors
 
-`EnvError` covers I/O, missing files, TOML syntax, invalid `[env]`/`files`/nested `files`, invalid arguments, missing keys, type mismatches, placeholder errors (unterminated, unknown, cycle, non-scalar reference, excessive nesting), and encrypted-value errors (invalid key, invalid encrypted value, decryption failure). It implements `Display` and `std::error::Error`. The global entry points return `ModuleInitError<EnvError>`: `Module(EnvError)` for load failures and `Registry(RegistryError)` for module-registry failures such as duplicate registration.
+`Error` covers I/O, missing files, TOML syntax, invalid `[env]`/`files`/nested `files`, invalid arguments, missing keys, type mismatches, placeholder errors (unterminated, unknown, cycle, non-scalar reference, excessive nesting), and encrypted-value errors (invalid key, invalid encrypted value, decryption failure). It implements `Display` and `std::error::Error`. The global entry points return `InitError<Error>`: `Module(Error)` for load failures and `Registry(Error)` for module-registry failures such as duplicate registration.
 
 ## API
 

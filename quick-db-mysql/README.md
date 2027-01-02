@@ -70,7 +70,7 @@ async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
 
 - Call `quick_base_env::init()` before `quick_db_mysql::init()`; `init()` validates `[mysql]` and registers the driver handle in the `quick-base-module` registry and with `quick-db` under the name `"mysql"`. Calling it again returns the same handle.
 - `quick_db_mysql::global()` returns the registered handle and panics if `init()` was not called. `Mysql` implements `quick_base_module::Module` with module name `mysql`. Both `quick_db_mysql::init()` / `global()` and `<Mysql as Module>::init()` / `global()` are supported and equivalent.
-- Scopes: `scope = None` selects `[mysql]` through `Pool::connect()` (or `Pool::connect_driver("mysql")` when other drivers may be registered first); `Some(scope)` selects `[mysql.<scope>]` merged over `[mysql]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("mysql", Some("analytics"))`. Unknown scopes fail with `MysqlError::UnknownScope` before any connection is attempted.
+- Scopes: `scope = None` selects `[mysql]` through `Pool::connect()` (or `Pool::connect_driver("mysql")` when other drivers may be registered first); `Some(scope)` selects `[mysql.<scope>]` merged over `[mysql]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("mysql", Some("analytics"))`. Unknown scopes fail with `Error::UnknownScope` before any connection is attempted.
 - `quick-db-mysql` uses `sqlx` with `runtime-tokio`, `tls-rustls`, `mysql-rsa` (caching_sha2_password over non-TLS), `chrono`, and `bigdecimal`.
 
 ## Configuration
@@ -95,7 +95,7 @@ All keys are optional; a missing `[mysql]` section falls back to the defaults be
 | `idle_timeout` | duration | `600s` | Idle connection timeout; `0` disables |
 | `max_lifetime` | duration | `1800s` | Connection lifetime; `0` disables |
 
-Durations accept integer seconds (`30`) or strings with a unit: `"500ms"`, `"30s"`, `"5m"`, `"1h"` (a bare numeric string is also seconds). Invalid values fail `init()` with `MysqlError::Config { key, message }` naming the exact dotted key (for example `mysql.analytics.port`).
+Durations accept integer seconds (`30`) or strings with a unit: `"500ms"`, `"30s"`, `"5m"`, `"1h"` (a bare numeric string is also seconds). Invalid values fail `init()` with `Error::Config { key, message }` naming the exact dotted key (for example `mysql.analytics.port`).
 
 Scope names under `[mysql.<scope>]` may contain letters, digits, `_`, and `-`, and must not collide with a field name of `[mysql]`. The default scope has no name (it is `scope = None`); `main` and `default` are ordinary scope names if you define such sub-tables.
 
@@ -139,7 +139,7 @@ If you need another time zone, convert explicitly in application code (parse the
 
 - Prepared statements are used for every query; `?` placeholders come from `quick_db::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
 - Transactions commit / roll back through `sqlx::Transaction`. Dropping a transaction without finishing it starts a rollback through `sqlx`'s drop hook.
-- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `MysqlError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
+- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `Error` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
 - The test suite does not require a MySQL server; it covers configuration parsing, validation, driver registration, and mapping parsed config into `sqlx` connection options. Row decoding and real queries should be verified against a live database.
 
 Full source layout, configuration rules, and API tables: [index.md](index.md)

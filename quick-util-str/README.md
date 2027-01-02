@@ -2,7 +2,7 @@
 
 Stateless string helpers for server-side development: case conversion, counting, truncation, masking, whitespace cleanup, splitting, joining, display width, small formatting utilities, and random string generation.
 
-String helpers are total — edge cases return documented fallbacks instead of panicking. Random helpers come in two flavours: `random` / `random_digit` are infallible pseudo-random (seeded SplitMix64), and `secure_random` / `secure_random_digit` read the operating system random source and return `RandomError` when it is unavailable.
+String helpers are total — edge cases return documented fallbacks instead of panicking. Random helpers come in two flavours: `random` / `random_digit` are infallible pseudo-random (seeded SplitMix64), and `secure_random` / `secure_random_digit` read the operating system random source and return `Error` when it is unavailable.
 
 ## Install
 
@@ -31,7 +31,7 @@ replace_placeholders("Hello {name}", &[("name", "world")]); // "Hello world"
 
 random(16);              // pseudo-random, e.g. "kQ3v9XpLm2Rt7WaB" (A-Z, a-z, 0-9)
 random_digit(6);         // pseudo-random, e.g. "048213" (0-9)
-secure_random(16)?;      // OS random source (tokens), Result<String, RandomError>
+secure_random(16)?;      // OS random source (tokens), Result<String, Error>
 secure_random_digit(6)?; // OS random source (codes)
 ```
 
@@ -42,7 +42,7 @@ secure_random_digit(6)?; // OS random source (codes)
 - **Display width counts wide (CJK) characters as 2**, control characters as 0, via `unicode-width`.
 - **Truncation with ellipsis** counts the ellipsis toward the limit; if the ellipsis itself does not fit, it is truncated.
 - **Whitespace helpers** also treat invisible characters (zero-width, BOM, bidi, control) as removable where documented.
-- **Random strings**: `random` / `random_digit` are pseudo-random (SplitMix64, seeded once from the OS random source with a time/process/address/counter fallback), infallible, and **not** cryptographically secure — use them for IDs, mocks, and tests. `secure_random` / `secure_random_digit` read the OS random source (`getrandom`) on every call and return `RandomError` on failure. Both families use unbiased selection, take `len` as the character count, return an empty string for `len == 0`, and `random` / `secure_random` use `A-Z`, `a-z`, `0-9` (ASCII only).
+- **Random strings**: `random` / `random_digit` are pseudo-random (SplitMix64, seeded once from the OS random source with a time/process/address/counter fallback), infallible, and **not** cryptographically secure — use them for IDs, mocks, and tests. `secure_random` / `secure_random_digit` read the OS random source (`getrandom`) on every call and return `Error` on failure. Both families use unbiased selection, take `len` as the character count, return an empty string for `len == 0`, and `random` / `secure_random` use `A-Z`, `a-z`, `0-9` (ASCII only).
 
 ## API
 

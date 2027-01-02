@@ -29,7 +29,7 @@ use toml::Value;
 use quick_util_encode::{base64_decode, hex_decode};
 use quick_util_encrypt::{RsaPrivateKey, aes256_cbc_decrypt, aes256_gcm_decrypt};
 
-use crate::error::EnvError;
+use crate::error::Error;
 
 /// Name of the `[env]` field holding inline key material.
 pub(crate) const KEY_FIELD: &str = "key";
@@ -66,7 +66,7 @@ enum Scheme {
 }
 
 impl Scheme {
-    fn parse(path: &str, text: &str) -> Result<Self, EnvError> {
+    fn parse(path: &str, text: &str) -> Result<Self, Error> {
         match text {
             "aes-gcm" => Ok(Self::AesGcm),
             "aes-cbc" => Ok(Self::AesCbc),
@@ -107,7 +107,7 @@ pub(crate) fn decrypt_encrypted_values(
     table: &mut toml::Table,
     base_dir: &Path,
     init_key: Option<&str>,
-) -> Result<(), EnvError> {
+) -> Result<(), Error> {
     if !has_encrypted(table) {
         return Ok(());
     }
@@ -167,7 +167,7 @@ fn load_global_key(
     table: &toml::Table,
     base_dir: &Path,
     init_key: Option<&str>,
-) -> Result<DecryptionKey, EnvError> {
+) -> Result<DecryptionKey, Error> {
     if let Some(section) = table.get("env").and_then(Value::as_table) {
         if let Some(value) = section.get(KEY_FILE_FIELD) {
             let Value::String(text) = value else {
@@ -210,7 +210,7 @@ fn decrypt_table_at(
     table: &mut toml::Table,
     prefix: &str,
     global: &DecryptionKey,
-) -> Result<(), EnvError> {
+) -> Result<(), Error> {
     for (key, value) in table.iter_mut() {
         if is_reserved(prefix, key) {
             continue;
@@ -221,7 +221,7 @@ fn decrypt_table_at(
     Ok(())
 }
 
-fn decrypt_value(value: &mut Value, path: &str, global: &DecryptionKey) -> Result<(), EnvError> {
+fn decrypt_value(value: &mut Value, path: &str, global: &DecryptionKey) -> Result<(), Error> {
     match value {
         Value::String(text) if is_encrypted(text) => {
             *text = decrypt_text(path, text, global)?;
@@ -237,7 +237,7 @@ fn decrypt_value(value: &mut Value, path: &str, global: &DecryptionKey) -> Resul
     Ok(())
 }
 
-fn decrypt_text(path: &str, text: &str, global: &DecryptionKey) -> Result<String, EnvError> {
+fn decrypt_text(path: &str, text: &str, global: &DecryptionKey) -> Result<String, Error> {
     let parsed = parse_encrypted(path, text)?;
     match parsed.key {
         Some(key_text) => {
@@ -249,7 +249,7 @@ fn decrypt_text(path: &str, text: &str, global: &DecryptionKey) -> Result<String
     }
 }
 
-fn parse_encrypted<'a>(path: &str, text: &'a str) -> Result<EncryptedValue<'a>, EnvError> {
+fn parse_encrypted<'a>(path: &str, text: &'a str) -> Result<EncryptedValue<'a>, Error> {
     let trimmed = text.trim();
     let rest = trimmed
         .strip_prefix(PREFIX)
@@ -312,7 +312,7 @@ fn decrypt_payload(
     path: &str,
     parsed: &EncryptedValue<'_>,
     key: &DecryptionKey,
-) -> Result<String, EnvError> {
+) -> Result<String, Error> {
     let ciphertext = decode_ciphertext(path, parsed.payload)?;
     let plaintext = match parsed.scheme {
         Scheme::AesGcm => {
@@ -336,13 +336,13 @@ fn decrypt_payload(
                 .map_err(|error| decrypt_failed(path, &error))?
         }
     };
-    String::from_utf8(plaintext).map_err(|_| EnvError::DecryptionFailed {
+    String::from_utf8(plaintext).map_err(|_| Error::DecryptionFailed {
         key: path.to_string(),
         message: "decrypted value is not UTF-8 text".to_string(),
     })
 }
 
-fn decode_ciphertext(path: &str, payload: &str) -> Result<Vec<u8>, EnvError> {
+fn decode_ciphertext(path: &str, payload: &str) -> Result<Vec<u8>, Error> {
     let compact: String = payload
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -357,7 +357,7 @@ fn aes_key<'a>(
     key: &'a DecryptionKey,
     path: &str,
     scheme: Scheme,
-) -> Result<&'a [u8; AES_KEY_LEN], EnvError> {
+) -> Result<&'a [u8; AES_KEY_LEN], Error> {
     match key {
         DecryptionKey::Aes(bytes) => Ok(bytes),
         DecryptionKey::Rsa(_) => Err(invalid_key(format!(
@@ -367,14 +367,14 @@ fn aes_key<'a>(
     }
 }
 
-fn load_key_file(path: PathBuf) -> Result<DecryptionKey, EnvError> {
+fn load_key_file(path: PathBuf) -> Result<DecryptionKey, Error> {
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(EnvError::FileNotFound { path });
+            return Err(Error::FileNotFound { path });
         }
         Err(error) => {
-            return Err(EnvError::Io {
+            return Err(Error::Io {
                 path,
                 message: error.to_string(),
             });
@@ -383,7 +383,7 @@ fn load_key_file(path: PathBuf) -> Result<DecryptionKey, EnvError> {
     parse_key_bytes(bytes)
 }
 
-fn parse_key_bytes(bytes: Vec<u8>) -> Result<DecryptionKey, EnvError> {
+fn parse_key_bytes(bytes: Vec<u8>) -> Result<DecryptionKey, Error> {
     if let Ok(text) = std::str::from_utf8(&bytes) {
         let trimmed = text.trim();
         if !trimmed.starts_with("-----BEGIN") {
@@ -402,7 +402,7 @@ fn parse_key_bytes(bytes: Vec<u8>) -> Result<DecryptionKey, EnvError> {
     raw_aes_key(bytes)
 }
 
-fn raw_aes_key(bytes: Vec<u8>) -> Result<DecryptionKey, EnvError> {
+fn raw_aes_key(bytes: Vec<u8>) -> Result<DecryptionKey, Error> {
     let length = bytes.len();
     let key: [u8; AES_KEY_LEN] = bytes.try_into().map_err(|_| {
         invalid_key(format!(
@@ -464,21 +464,21 @@ fn aes_key_from_bytes(bytes: Vec<u8>) -> Result<DecryptionKey, String> {
     Ok(DecryptionKey::Aes(key))
 }
 
-fn invalid_key(message: impl Into<String>) -> EnvError {
-    EnvError::InvalidKey {
+fn invalid_key(message: impl Into<String>) -> Error {
+    Error::InvalidKey {
         message: message.into(),
     }
 }
 
-fn invalid_encrypted(key: &str, message: impl Into<String>) -> EnvError {
-    EnvError::InvalidEncryptedValue {
+fn invalid_encrypted(key: &str, message: impl Into<String>) -> Error {
+    Error::InvalidEncryptedValue {
         key: key.to_string(),
         message: message.into(),
     }
 }
 
-fn decrypt_failed(path: &str, error: &quick_util_encrypt::EncryptError) -> EnvError {
-    EnvError::DecryptionFailed {
+fn decrypt_failed(path: &str, error: &quick_util_encrypt::Error) -> Error {
+    Error::DecryptionFailed {
         key: path.to_string(),
         message: error.to_string(),
     }

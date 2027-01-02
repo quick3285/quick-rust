@@ -85,6 +85,6 @@ The active file is `{dir}/{prefix}.{suffix}` (for example `logs/app.log`). Rotat
 
 ## API
 
-`Tracing` implements `quick_base_module::Module` (`NAME = "tracing"`, `Error = TracingError`; `bootstrap` reads `[tracing]` and installs the global subscriber). `quick_base_tracing::init()` initializes and registers it, returning `Result<&'static Tracing, ModuleInitError<TracingError>>`; later calls return the same handle without installing another subscriber. `quick_base_tracing::global()` returns `&'static Tracing` directly and panics when `init()` was not called (see R-030). Both `quick_base_tracing::init()` / `global()` and `<Tracing as Module>::init()` / `global()` are supported and equivalent.
+`Tracing` implements `quick_base_module::Module` (`NAME = "tracing"`, `Error = Error`; `bootstrap` reads `[tracing]` and installs the global subscriber). `quick_base_tracing::init()` initializes and registers it, returning `Result<&'static Tracing, InitError<Error>>`; later calls return the same handle without installing another subscriber. `quick_base_tracing::global()` returns `&'static Tracing` directly and panics when `init()` was not called (see R-030). Both `quick_base_tracing::init()` / `global()` and `<Tracing as Module>::init()` / `global()` are supported and equivalent.
 
 Full configuration model and API tables: [index.md](index.md)

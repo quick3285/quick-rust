@@ -83,7 +83,7 @@ async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
 
 - Call `quick_base_env::init()` before `quick_db_postgres::init()`; `init()` validates `[postgres]` and registers the driver handle in the `quick-base-module` registry and with `quick-db` under the name `"postgres"`. Calling it again returns the same handle.
 - `quick_db_postgres::global()` returns the registered handle and panics if `init()` was not called. `Postgres` implements `quick_base_module::Module` with module name `postgres`. Both `quick_db_postgres::init()` / `global()` and `<Postgres as Module>::init()` / `global()` are supported and equivalent.
-- Scopes: `scope = None` selects `[postgres]` through `Pool::connect()` (or `Pool::connect_driver("postgres")` when other drivers may be registered first); `Some(scope)` selects `[postgres.<scope>]` merged over `[postgres]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("postgres", Some("analytics"))`. Unknown scopes fail with `PostgresError::UnknownScope` before any connection is attempted.
+- Scopes: `scope = None` selects `[postgres]` through `Pool::connect()` (or `Pool::connect_driver("postgres")` when other drivers may be registered first); `Some(scope)` selects `[postgres.<scope>]` merged over `[postgres]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("postgres", Some("analytics"))`. Unknown scopes fail with `Error::UnknownScope` before any connection is attempted.
 - `quick-db-postgres` uses `sqlx` with `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, and `uuid`.
 
 ## Configuration
@@ -111,7 +111,7 @@ All keys are optional; a missing `[postgres]` section falls back to the defaults
 | `idle_timeout` | duration | `600s` | Idle connection timeout; `0` disables |
 | `max_lifetime` | duration | `1800s` | Connection lifetime; `0` disables |
 
-Durations accept integer seconds (`30`) or strings with a unit: `"500ms"`, `"30s"`, `"5m"`, `"1h"` (a bare numeric string is also seconds). Invalid values fail `init()` with `PostgresError::Config { key, message }` naming the exact dotted key (for example `postgres.analytics.port`).
+Durations accept integer seconds (`30`) or strings with a unit: `"500ms"`, `"30s"`, `"5m"`, `"1h"` (a bare numeric string is also seconds). Invalid values fail `init()` with `Error::Config { key, message }` naming the exact dotted key (for example `postgres.analytics.port`).
 
 Scope names under `[postgres.<scope>]` may contain letters, digits, `_`, and `-`, and must not collide with a field name of `[postgres]`. The default scope has no name (it is `scope = None`); `main` and `default` are ordinary scope names if you define such sub-tables.
 
@@ -157,7 +157,7 @@ chrono types mapped through serde should parse this text (chrono's default forma
 
 - Prepared statements are used for every query; `$1`, `$2`, ... placeholders come from `quick_db::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
 - Transactions commit / roll back through `sqlx::Transaction`. Dropping a transaction without finishing it starts a rollback through `sqlx`'s drop hook.
-- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `PostgresError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
+- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `Error` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
 - The test suite does not require a PostgreSQL server; it covers configuration parsing, validation, driver registration, and mapping parsed config into `sqlx` connection options. Row decoding and real queries should be verified against a live database.
 
 Full source layout, configuration rules, and API tables: [index.md](index.md)

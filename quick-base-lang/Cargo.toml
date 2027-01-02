@@ -1,0 +1,9 @@
+[package]
+name = "quick-base-lang"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+quick-base-env = { path = "../quick-base-env", version = "0.1.0" }
+quick-base-module = { path = "../quick-base-module", version = "0.1.0" }
+toml = "1.2.3"

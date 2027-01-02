@@ -2,10 +2,10 @@
 
 use subtle::ConstantTimeEq;
 
-use crate::EncryptError;
+use crate::Error;
 
-pub(crate) fn fill_random(destination: &mut [u8]) -> Result<(), EncryptError> {
-    getrandom::fill(destination).map_err(|error| EncryptError::RandomUnavailable {
+pub(crate) fn fill_random(destination: &mut [u8]) -> Result<(), Error> {
+    getrandom::fill(destination).map_err(|error| Error::RandomUnavailable {
         message: error.to_string(),
     })
 }
@@ -14,9 +14,9 @@ pub(crate) fn fill_random(destination: &mut [u8]) -> Result<(), EncryptError> {
 ///
 /// # Errors
 ///
-/// Returns [`EncryptError::RandomUnavailable`] when the operating system random
+/// Returns [`Error::RandomUnavailable`] when the operating system random
 /// source cannot be read.
-pub fn random_bytes(len: usize) -> Result<Vec<u8>, EncryptError> {
+pub fn random_bytes(len: usize) -> Result<Vec<u8>, Error> {
     let mut bytes = vec![0u8; len];
     fill_random(&mut bytes)?;
     Ok(bytes)

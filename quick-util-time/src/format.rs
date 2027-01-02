@@ -8,12 +8,12 @@
 use chrono::format::{Fixed, Item, Parsed, StrftimeItems, parse};
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use crate::TimeError;
+use crate::Error;
 
-fn collect_pattern(pattern: &str) -> Result<Vec<Item<'_>>, TimeError> {
+fn collect_pattern(pattern: &str) -> Result<Vec<Item<'_>>, Error> {
     let items: Vec<Item<'_>> = StrftimeItems::new(pattern).collect();
     if items.iter().any(|item| matches!(item, Item::Error)) {
-        Err(TimeError::InvalidFormat)
+        Err(Error::InvalidFormat)
     } else {
         Ok(items)
     }
@@ -29,11 +29,11 @@ fn pattern_has_timezone_name(items: &[Item<'_>]) -> bool {
 ///
 /// The input must carry a timezone designator: `Z` or a numeric offset such as
 /// `+08:00`. A timestamp without one is rejected with
-/// [`TimeError::InvalidRfc3339`].
-pub fn parse_rfc3339(value: &str) -> Result<DateTime<Utc>, TimeError> {
+/// [`Error::InvalidRfc3339`].
+pub fn parse_rfc3339(value: &str) -> Result<DateTime<Utc>, Error> {
     DateTime::parse_from_rfc3339(value)
         .map(|parsed| parsed.with_timezone(&Utc))
-        .map_err(|_| TimeError::InvalidRfc3339)
+        .map_err(|_| Error::InvalidRfc3339)
 }
 
 /// Formats a UTC time as RFC 3339 with a trailing `Z`.
@@ -46,8 +46,8 @@ pub fn format_rfc3339(time: DateTime<Utc>) -> String {
 
 /// Formats a UTC time with a chrono-compatible strftime pattern.
 ///
-/// Invalid patterns return [`TimeError::InvalidFormat`] instead of panicking.
-pub fn format(time: DateTime<Utc>, pattern: &str) -> Result<String, TimeError> {
+/// Invalid patterns return [`Error::InvalidFormat`] instead of panicking.
+pub fn format(time: DateTime<Utc>, pattern: &str) -> Result<String, Error> {
     collect_pattern(pattern)?;
     Ok(time.format(pattern).to_string())
 }
@@ -57,23 +57,23 @@ pub fn format(time: DateTime<Utc>, pattern: &str) -> Result<String, TimeError> {
 /// The pattern must determine the instant: it either contains an offset
 /// specifier such as `%z` or `%:z`, which is applied and converted to UTC, or
 /// parses a Unix timestamp with `%s`. Patterns without either return
-/// [`TimeError::MissingTimezone`] instead of assuming an offset. Invalid
-/// patterns return [`TimeError::InvalidFormat`]; values that do not match,
-/// including timezone names (`%Z`), return [`TimeError::ParseFailed`].
-pub fn parse_with_format(value: &str, pattern: &str) -> Result<DateTime<Utc>, TimeError> {
+/// [`Error::MissingTimezone`] instead of assuming an offset. Invalid
+/// patterns return [`Error::InvalidFormat`]; values that do not match,
+/// including timezone names (`%Z`), return [`Error::ParseFailed`].
+pub fn parse_with_format(value: &str, pattern: &str) -> Result<DateTime<Utc>, Error> {
     let items = collect_pattern(pattern)?;
     if pattern_has_timezone_name(&items) {
-        return Err(TimeError::ParseFailed);
+        return Err(Error::ParseFailed);
     }
     let mut parsed = Parsed::new();
-    parse(&mut parsed, value, items.iter()).map_err(|_| TimeError::ParseFailed)?;
+    parse(&mut parsed, value, items.iter()).map_err(|_| Error::ParseFailed)?;
     if parsed.offset.is_none() && parsed.timestamp.is_none() {
-        return Err(TimeError::MissingTimezone);
+        return Err(Error::MissingTimezone);
     }
     parsed
         .to_datetime()
         .map(|parsed| parsed.with_timezone(&Utc))
-        .map_err(|_| TimeError::ParseFailed)
+        .map_err(|_| Error::ParseFailed)
 }
 
 #[cfg(test)]
@@ -93,12 +93,9 @@ mod test {
 
         ensure_eq(
             parse_rfc3339("2024-05-01T12:30:45"),
-            Err(TimeError::InvalidRfc3339),
+            Err(Error::InvalidRfc3339),
         )?;
-        ensure_eq(
-            parse_rfc3339("not-a-timestamp"),
-            Err(TimeError::InvalidRfc3339),
-        )?;
+        ensure_eq(parse_rfc3339("not-a-timestamp"), Err(Error::InvalidRfc3339))?;
 
         let millis = from_unix_millis(1_700_000_000_123).map_err(|error| error.to_string())?;
         ensure_eq(format_rfc3339(millis), "2023-11-14T22:13:20.123Z")?;
@@ -112,7 +109,7 @@ mod test {
             format(epoch, "%Y-%m-%d %H:%M:%S").map_err(|e| e.to_string())?,
             "1970-01-01 00:00:00",
         )?;
-        ensure_eq(format(epoch, "%Q"), Err(TimeError::InvalidFormat))?;
+        ensure_eq(format(epoch, "%Q"), Err(Error::InvalidFormat))?;
         Ok(())
     }
 
@@ -128,7 +125,7 @@ mod test {
 
         ensure_eq(
             parse_with_format("2024-05-01 12:30:45 UTC", "%Y-%m-%d %H:%M:%S %Z"),
-            Err(TimeError::ParseFailed),
+            Err(Error::ParseFailed),
         )?;
         Ok(())
     }
@@ -137,15 +134,15 @@ mod test {
     fn rejects_pattern_without_timezone() -> Result<(), String> {
         ensure_eq(
             parse_with_format("1970-01-01 00:00:00", "%Y-%m-%d %H:%M:%S"),
-            Err(TimeError::MissingTimezone),
+            Err(Error::MissingTimezone),
         )?;
         ensure_eq(
             parse_with_format("bad", "%Y-%m-%d"),
-            Err(TimeError::ParseFailed),
+            Err(Error::ParseFailed),
         )?;
         ensure_eq(
             parse_with_format("2024-01-01", "%Q"),
-            Err(TimeError::InvalidFormat),
+            Err(Error::InvalidFormat),
         )?;
         Ok(())
     }

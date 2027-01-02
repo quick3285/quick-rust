@@ -2,7 +2,7 @@
 
 Stateless encoding and decoding helpers for server-side development: Base64 (standard and URL-safe), hexadecimal, URL percent encoding, and HTML escaping.
 
-All functions are total: invalid input is reported through `EncodeError` (implements `std::error::Error`), never by panicking.
+All functions are total: invalid input is reported through `Error` (implements `std::error::Error`), never by panicking.
 
 ## Install
 
@@ -31,7 +31,7 @@ html_unescape("&lt;a&gt;");         // "<a>"
 
 ## Behavior notes
 
-- **Base64 decoders** accept canonical input with or without padding; malformed padding, whitespace, and characters outside the alphabet return `EncodeError::InvalidBase64`. `base64_url_encode` / `base64_url_decode` use the URL-safe alphabet and produce padded output.
+- **Base64 decoders** accept canonical input with or without padding; malformed padding, whitespace, and characters outside the alphabet return `Error::InvalidBase64`. `base64_url_encode` / `base64_url_decode` use the URL-safe alphabet and produce padded output.
 - **Hex decoding** accepts both cases and rejects odd lengths (`OddHexLength`) and non-hex characters (`InvalidHexCharacter { position }`).
 - **URL encoding** keeps RFC 3986 unreserved characters as-is and encodes spaces as `%20`, not `+`. `url_decode` leaves `+` as a literal plus and returns `InvalidPercentEncoding { position }` on malformed `%` escapes.
 - **HTML escaping** converts `&`, `<`, `>`, `"`, and `'` (apostrophe as `&#39;`). Unescaping resolves a fixed set of common named entities plus decimal and hex numeric entities in one pass; unknown or malformed entities are kept unchanged.

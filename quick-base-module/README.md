@@ -39,7 +39,7 @@ impl Module for Lang {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lang = Lang::init()?;                 // bootstrap + register (module name and value)
     let same = Lang::global();                // &'static Lang, panics if not initialized
-    let checked = get::<Lang>("lang")?;       // Result<&'static Lang, RegistryError>
+    let checked = get::<Lang>("lang")?;       // Result<&'static Lang, Error>
     let optional = get_optional::<Lang>("lang"); // Option<&'static Lang>
     let ready = module_registered("lang");    // bool, lock-free
 
@@ -89,10 +89,10 @@ quick_base_module::register(SomeModule::NAME, value)?;
 
 ## Behavior notes
 
-- Module names are unique: registering the same name twice (by `register`, `register_module`, or the trait path) returns `RegistryError::AlreadyRegistered`; existing values are never overwritten.
+- Module names are unique: registering the same name twice (by `register`, `register_module`, or the trait path) returns `Error::AlreadyRegistered`; existing values are never overwritten.
 - Values must be `Send + Sync + 'static`. They are stored as leaked `&'static` references and are never dropped; resource cleanup must happen in explicit shutdown code, not through `Drop`.
 - Reads are lock-free snapshot loads; `get` returns `Err(NotRegistered)` or `Err(TypeMismatch)` while `get_optional` returns `None` in both cases. `module_registered` returns `bool` and never fails.
-- Writes take a global mutex and return `RegistryError::WriteLockPoisoned` if a previous writer panicked while holding it. No module code is executed under the lock.
+- Writes take a global mutex and return `Error::WriteLockPoisoned` if a previous writer panicked while holding it. No module code is executed under the lock.
 - `Module::init` and `ModuleWithOptions::init_with_options` are idempotent; calling either again returns the same instance without re-running `bootstrap` / `bootstrap_with` (options are ignored once initialized). A module implementing both traits shares one registry entry (`NAME`). Initialize modules explicitly at the start of `main`.
 - Convention for every module crate: expose both the trait entry (`Type::init()` / `Type::global()`) and a crate-level convenience function (`crate::init()` / `crate::global()`) that delegates to the trait method. Both forms are equivalent; argument-taking initialization requires implementing both `Module` and `ModuleWithOptions` (like `Env`), with optional semantic crate-level helpers such as `init_with_key(key)` delegating to `init_with_options(...)` (for example `quick_base_env::init_with_key(key)` calls `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`).
 - The module type name matches its registry name in UpperCamelCase: `env` → `Env`, `tracing` → `Tracing`, `mysql` → `Mysql`, `postgres` → `Postgres`.

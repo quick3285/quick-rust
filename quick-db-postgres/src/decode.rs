@@ -7,7 +7,7 @@ use sqlx::postgres::{PgRow, PgValueRef, Postgres};
 use sqlx::types::{BigDecimal, Json, JsonValue, Uuid};
 use sqlx::{Column as _, Decode, Row as _, TypeInfo as _, ValueRef as _};
 
-use crate::error::PostgresError;
+use crate::error::Error;
 
 /// Broad value class inferred from a PostgreSQL column type name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +137,7 @@ fn decode_cell(
     };
 
     decoded.map_err(|message| {
-        DatabaseError::backend(PostgresError::Decode {
+        DatabaseError::backend(Error::Decode {
             column: name.to_string(),
             message,
         })

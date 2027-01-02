@@ -20,7 +20,7 @@ mod error;
 mod module;
 mod registry;
 
-pub use error::{ModuleInitError, RegistryError};
+pub use error::{Error, InitError};
 pub use module::{Module, ModuleWithOptions};
 pub use registry::{get, get_optional, module_registered, register, register_module};
 
@@ -110,7 +110,7 @@ mod tests {
             "missing module must not be registered",
         )?;
         match get::<u32>("test.missing") {
-            Err(RegistryError::NotRegistered { module }) => {
+            Err(Error::NotRegistered { module }) => {
                 check(module == "test.missing", "wrong module in error")?;
             }
             other => return Err(format!("expected NotRegistered, got {other:?}")),
@@ -126,13 +126,13 @@ mod tests {
     fn duplicates_are_rejected() -> Result<(), String> {
         register("test.duplicate", 1u32).map_err(|error| error.to_string())?;
         match register("test.duplicate", 2u32) {
-            Err(RegistryError::AlreadyRegistered { module }) => {
+            Err(Error::AlreadyRegistered { module }) => {
                 check(module == "test.duplicate", "wrong module in error")?;
             }
             other => return Err(format!("expected AlreadyRegistered, got {other:?}")),
         }
         match register_module("test.duplicate") {
-            Err(RegistryError::AlreadyRegistered { module }) => {
+            Err(Error::AlreadyRegistered { module }) => {
                 check(module == "test.duplicate", "wrong module in error")?;
             }
             other => return Err(format!("expected AlreadyRegistered, got {other:?}")),
@@ -145,7 +145,7 @@ mod tests {
 
         register_module("test.duplicate.marker").map_err(|error| error.to_string())?;
         match register("test.duplicate.marker", 3u32) {
-            Err(RegistryError::AlreadyRegistered { module }) => {
+            Err(Error::AlreadyRegistered { module }) => {
                 check(module == "test.duplicate.marker", "wrong module in error")?;
             }
             other => return Err(format!("expected AlreadyRegistered, got {other:?}")),
@@ -161,7 +161,7 @@ mod tests {
             "marker module should be registered",
         )?;
         match get::<u32>("test.marker") {
-            Err(RegistryError::NotRegistered { module }) => {
+            Err(Error::NotRegistered { module }) => {
                 check(module == "test.marker", "wrong module in error")?;
             }
             other => return Err(format!("expected NotRegistered, got {other:?}")),
@@ -171,7 +171,7 @@ mod tests {
             "marker module has no value",
         )?;
         match register_module("test.marker") {
-            Err(RegistryError::AlreadyRegistered { module }) => {
+            Err(Error::AlreadyRegistered { module }) => {
                 check(module == "test.marker", "wrong module in error")?;
             }
             other => return Err(format!("expected AlreadyRegistered, got {other:?}")),
@@ -183,7 +183,7 @@ mod tests {
     fn type_mismatch_is_reported() -> Result<(), String> {
         register("test.mismatch", String::from("text")).map_err(|error| error.to_string())?;
         match get::<u32>("test.mismatch") {
-            Err(RegistryError::TypeMismatch {
+            Err(Error::TypeMismatch {
                 module,
                 expected,
                 actual,
@@ -259,7 +259,7 @@ mod tests {
     #[test]
     fn bootstrap_failure_is_reported() -> Result<(), String> {
         match Failing::init() {
-            Err(ModuleInitError::Module(error)) => {
+            Err(InitError::Module(error)) => {
                 check(error.to_string() == "boom", "wrong bootstrap error")?;
             }
             other => return Err(format!("expected Module error, got {other:?}")),

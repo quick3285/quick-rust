@@ -19,8 +19,8 @@ where
     }
 }
 
-/// Converts an `EnvError` into the `String` error used by tests.
-pub fn ok<T>(result: Result<T, crate::error::EnvError>) -> Result<T, String> {
+/// Converts an `Error` into the `String` error used by tests.
+pub fn ok<T>(result: Result<T, crate::error::Error>) -> Result<T, String> {
     result.map_err(|error| error.to_string())
 }
 

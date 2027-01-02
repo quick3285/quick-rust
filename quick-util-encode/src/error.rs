@@ -2,7 +2,7 @@ use std::fmt;
 
 /// Error returned when encoding or decoding fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EncodeError {
+pub enum Error {
     /// Input is not valid Base64 for the selected alphabet.
     InvalidBase64,
     /// Hex input has an odd number of characters.
@@ -21,7 +21,7 @@ pub enum EncodeError {
     InvalidUtf8,
 }
 
-impl fmt::Display for EncodeError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidBase64 => formatter.write_str("invalid base64 input"),
@@ -37,4 +37,4 @@ impl fmt::Display for EncodeError {
     }
 }
 
-impl std::error::Error for EncodeError {}
+impl std::error::Error for Error {}

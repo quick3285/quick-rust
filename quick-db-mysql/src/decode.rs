@@ -7,7 +7,7 @@ use sqlx::mysql::{MySql, MySqlRow, MySqlTypeInfo, MySqlValueRef};
 use sqlx::types::BigDecimal;
 use sqlx::{Column as _, Decode, Row as _, Type, TypeInfo, ValueRef as _};
 
-use crate::error::MysqlError;
+use crate::error::Error;
 
 /// Broad value class inferred from a MySQL column type name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +117,7 @@ fn decode_cell(
     };
 
     decoded.map_err(|message| {
-        DatabaseError::backend(MysqlError::Decode {
+        DatabaseError::backend(Error::Decode {
             column: name.to_string(),
             message,
         })

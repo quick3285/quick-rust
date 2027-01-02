@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use toml::Value;
 
-use crate::error::EnvError;
+use crate::error::Error;
 
 const MAX_DEPTH: usize = 32;
 
@@ -26,13 +26,13 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    pub(crate) fn substitute(&mut self, input: &str) -> Result<String, EnvError> {
+    pub(crate) fn substitute(&mut self, input: &str) -> Result<String, Error> {
         self.substitute_nested(input, 0)
     }
 
-    fn substitute_nested(&mut self, input: &str, nesting: usize) -> Result<String, EnvError> {
+    fn substitute_nested(&mut self, input: &str, nesting: usize) -> Result<String, Error> {
         if nesting > MAX_DEPTH {
-            return Err(EnvError::PlaceholderTooDeep);
+            return Err(Error::PlaceholderTooDeep);
         }
         let mut output = String::with_capacity(input.len());
         let mut index = 0;
@@ -60,12 +60,12 @@ impl<'a> Resolver<'a> {
         Ok(output)
     }
 
-    fn resolve(&mut self, content: &str, nesting: usize) -> Result<String, EnvError> {
+    fn resolve(&mut self, content: &str, nesting: usize) -> Result<String, Error> {
         let (head_raw, default_raw) = split_head_default(content);
         let head_value = self.substitute_nested(head_raw.trim(), nesting + 1)?;
         let head = head_value.trim();
         if head.is_empty() {
-            return Err(EnvError::UnknownPlaceholder {
+            return Err(Error::UnknownPlaceholder {
                 name: String::new(),
             });
         }
@@ -80,12 +80,12 @@ impl<'a> Resolver<'a> {
         if let Some(default_raw) = default_raw {
             return self.substitute_nested(default_raw.trim(), nesting + 1);
         }
-        Err(EnvError::UnknownPlaceholder {
+        Err(Error::UnknownPlaceholder {
             name: head.to_string(),
         })
     }
 
-    fn context_variable(&mut self, key: &str) -> Result<Option<String>, EnvError> {
+    fn context_variable(&mut self, key: &str) -> Result<Option<String>, Error> {
         if let Some(cached) = self.cache.get(key) {
             return Ok(Some(cached.clone()));
         }
@@ -95,12 +95,12 @@ impl<'a> Resolver<'a> {
         if self.stack.iter().any(|item| item == key) {
             let mut chain = self.stack.clone();
             chain.push(key.to_string());
-            return Err(EnvError::PlaceholderCycle {
+            return Err(Error::PlaceholderCycle {
                 chain: chain.join(" -> "),
             });
         }
         if self.stack.len() >= MAX_DEPTH {
-            return Err(EnvError::PlaceholderTooDeep);
+            return Err(Error::PlaceholderTooDeep);
         }
         let value = match raw {
             Value::String(text) => {
@@ -114,7 +114,7 @@ impl<'a> Resolver<'a> {
             Value::Boolean(flag) => flag.to_string(),
             Value::Datetime(datetime) => datetime.to_string(),
             Value::Array(_) | Value::Table(_) => {
-                return Err(EnvError::PlaceholderNotScalar {
+                return Err(Error::PlaceholderNotScalar {
                     name: format!("env.{key}"),
                 });
             }
@@ -128,7 +128,7 @@ impl<'a> Resolver<'a> {
 pub(crate) fn substitute_value(
     resolver: &mut Resolver<'_>,
     value: &mut Value,
-) -> Result<(), EnvError> {
+) -> Result<(), Error> {
     match value {
         Value::String(text) => {
             let resolved = resolver.substitute(text)?;
@@ -150,7 +150,7 @@ pub(crate) fn substitute_value(
 }
 
 /// Finds the index of the `}` matching the `${` that ends right before `start`.
-fn find_placeholder_end(input: &str, start: usize) -> Result<usize, EnvError> {
+fn find_placeholder_end(input: &str, start: usize) -> Result<usize, Error> {
     let mut depth = 1usize;
     let mut index = start;
     while index < input.len() {
@@ -175,7 +175,7 @@ fn find_placeholder_end(input: &str, start: usize) -> Result<usize, EnvError> {
         }
         index += character.len_utf8();
     }
-    Err(EnvError::UnterminatedPlaceholder)
+    Err(Error::UnterminatedPlaceholder)
 }
 
 /// Splits placeholder content at the first top-level `:`, ignoring nested `${...}`.
@@ -211,7 +211,7 @@ mod test {
     use super::*;
     use crate::test_support::{ensure_eq, ok};
 
-    fn run(input: &str, source: &str, os: &[(&str, &str)]) -> Result<String, EnvError> {
+    fn run(input: &str, source: &str, os: &[(&str, &str)]) -> Result<String, Error> {
         let table: toml::Table = toml::from_str(source).unwrap_or_default();
         let os_env: HashMap<String, String> = os
             .iter()
@@ -305,33 +305,30 @@ mod test {
 
     #[test]
     fn reports_placeholder_errors() -> Result<(), String> {
-        if !matches!(
-            run("${HOST", "", &[]),
-            Err(EnvError::UnterminatedPlaceholder)
-        ) {
+        if !matches!(run("${HOST", "", &[]), Err(Error::UnterminatedPlaceholder)) {
             return Err("expected UnterminatedPlaceholder".to_string());
         }
         if !matches!(
             run("${HOST:localhost", "", &[]),
-            Err(EnvError::UnterminatedPlaceholder)
+            Err(Error::UnterminatedPlaceholder)
         ) {
             return Err("expected UnterminatedPlaceholder for nested".to_string());
         }
         if !matches!(
             run("${MISSING}", "", &[]),
-            Err(EnvError::UnknownPlaceholder { .. })
+            Err(Error::UnknownPlaceholder { .. })
         ) {
             return Err("expected UnknownPlaceholder".to_string());
         }
         if !matches!(
             run("${env.a}", "a = \"${env.b}\"\nb = \"${env.a}\"", &[]),
-            Err(EnvError::PlaceholderCycle { .. })
+            Err(Error::PlaceholderCycle { .. })
         ) {
             return Err("expected PlaceholderCycle".to_string());
         }
         if !matches!(
             run("${env.files}", "files = [\"a.toml\"]", &[]),
-            Err(EnvError::PlaceholderNotScalar { .. })
+            Err(Error::PlaceholderNotScalar { .. })
         ) {
             return Err("expected PlaceholderNotScalar".to_string());
         }

@@ -8,7 +8,7 @@ use std::fmt;
 /// as `quick_db::DatabaseError::Backend`; errors produced by this crate are
 /// wrapped the same way when they cross the `quick-db` boundary.
 #[derive(Debug)]
-pub enum MysqlError {
+pub enum Error {
     /// A `[mysql]` configuration value has the wrong type or an invalid value.
     Config {
         /// Dotted configuration key, for example `mysql.port`.
@@ -45,7 +45,7 @@ pub enum MysqlError {
     TransactionClosed,
 }
 
-impl fmt::Display for MysqlError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config { key, message } => {
@@ -80,11 +80,11 @@ impl fmt::Display for MysqlError {
     }
 }
 
-impl std::error::Error for MysqlError {}
+impl std::error::Error for Error {}
 
 /// Builds a configuration error for `key`.
-pub(crate) fn config_error(key: impl Into<String>, message: impl Into<String>) -> MysqlError {
-    MysqlError::Config {
+pub(crate) fn config_error(key: impl Into<String>, message: impl Into<String>) -> Error {
+    Error::Config {
         key: key.into(),
         message: message.into(),
     }

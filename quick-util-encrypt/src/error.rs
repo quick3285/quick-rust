@@ -2,7 +2,7 @@ use std::fmt;
 
 /// Error returned when a cryptographic operation fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EncryptError {
+pub enum Error {
     /// A key has the wrong length for the selected algorithm.
     InvalidKeyLength {
         /// Algorithm name, such as `"aes-256-gcm"`.
@@ -60,7 +60,7 @@ pub enum EncryptError {
     },
 }
 
-impl fmt::Display for EncryptError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidKeyLength {
@@ -96,7 +96,7 @@ impl fmt::Display for EncryptError {
     }
 }
 
-impl std::error::Error for EncryptError {}
+impl std::error::Error for Error {}
 
 #[cfg(test)]
 mod test {
@@ -106,7 +106,7 @@ mod test {
     #[test]
     fn display_describes_the_failure() -> Result<(), String> {
         ensure_eq(
-            EncryptError::InvalidKeyLength {
+            Error::InvalidKeyLength {
                 algorithm: "aes-256-gcm",
                 expected: 32,
                 actual: 16,
@@ -115,14 +115,14 @@ mod test {
             "invalid key length for aes-256-gcm: expected 32 bytes, got 16",
         )?;
         ensure_eq(
-            EncryptError::DecryptFailed {
+            Error::DecryptFailed {
                 algorithm: "aes-256-gcm",
             }
             .to_string(),
             "decryption failed for aes-256-gcm",
         )?;
         ensure_eq(
-            EncryptError::MessageTooLong {
+            Error::MessageTooLong {
                 max: 190,
                 actual: 200,
             }

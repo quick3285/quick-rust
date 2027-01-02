@@ -6,7 +6,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 
-use crate::EncodeError;
+use crate::Error;
 
 /// Encodes bytes as standard Base64 with padding.
 pub fn base64_encode(bytes: &[u8]) -> String {
@@ -14,11 +14,11 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Decodes standard Base64, accepting input with or without padding.
-pub fn base64_decode(value: &str) -> Result<Vec<u8>, EncodeError> {
+pub fn base64_decode(value: &str) -> Result<Vec<u8>, Error> {
     STANDARD
         .decode(value)
         .or_else(|_| STANDARD_NO_PAD.decode(value))
-        .map_err(|_| EncodeError::InvalidBase64)
+        .map_err(|_| Error::InvalidBase64)
 }
 
 /// Encodes bytes as URL-safe Base64 with padding.
@@ -27,11 +27,11 @@ pub fn base64_url_encode(bytes: &[u8]) -> String {
 }
 
 /// Decodes URL-safe Base64, accepting input with or without padding.
-pub fn base64_url_decode(value: &str) -> Result<Vec<u8>, EncodeError> {
+pub fn base64_url_decode(value: &str) -> Result<Vec<u8>, Error> {
     URL_SAFE
         .decode(value)
         .or_else(|_| URL_SAFE_NO_PAD.decode(value))
-        .map_err(|_| EncodeError::InvalidBase64)
+        .map_err(|_| Error::InvalidBase64)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use std::fmt;
 
 /// Errors returned by the module registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RegistryError {
+pub enum Error {
     /// The requested module has no registered value.
     NotRegistered {
         /// Module name that was looked up.
@@ -28,7 +28,7 @@ pub enum RegistryError {
     WriteLockPoisoned,
 }
 
-impl fmt::Display for RegistryError {
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotRegistered { module } => {
@@ -52,18 +52,18 @@ impl fmt::Display for RegistryError {
     }
 }
 
-impl std::error::Error for RegistryError {}
+impl std::error::Error for Error {}
 
 /// Error returned by [`crate::Module::init`].
 #[derive(Debug)]
-pub enum ModuleInitError<E> {
+pub enum InitError<E> {
     /// The module's own [`crate::Module::bootstrap`] failed.
     Module(E),
     /// Registering the initialized module failed.
-    Registry(RegistryError),
+    Registry(Error),
 }
 
-impl<E: fmt::Display> fmt::Display for ModuleInitError<E> {
+impl<E: fmt::Display> fmt::Display for InitError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Module(error) => error.fmt(formatter),
@@ -72,7 +72,7 @@ impl<E: fmt::Display> fmt::Display for ModuleInitError<E> {
     }
 }
 
-impl<E: std::error::Error + 'static> std::error::Error for ModuleInitError<E> {
+impl<E: std::error::Error + 'static> std::error::Error for InitError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Module(error) => Some(error),

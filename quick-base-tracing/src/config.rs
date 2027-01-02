@@ -6,7 +6,7 @@ use chrono::format::{Item, StrftimeItems};
 use quick_base_env::Env;
 use toml::Value;
 
-use crate::error::{TracingError, config_error};
+use crate::error::{Error, config_error};
 
 const DEFAULT_CONSOLE_DATE: &str = "%Y-%m-%d %H:%M:%S%.3f";
 const DEFAULT_FILE_DATE: &str = "%Y-%m-%dT%H:%M:%S%.3f%:z";
@@ -94,7 +94,7 @@ pub(crate) struct Config {
 
 impl Config {
     /// Reads `[tracing]` from a loaded environment; every field has a default.
-    pub(crate) fn from_env(env: &Env) -> Result<Self, TracingError> {
+    pub(crate) fn from_env(env: &Env) -> Result<Self, Error> {
         ensure_table(env, "tracing")?;
         ensure_table(env, "tracing.console")?;
         ensure_table(env, "tracing.file")?;
@@ -185,18 +185,18 @@ fn value<'a>(env: &'a Env, key: &str) -> Option<&'a Value> {
     env.get(key)
 }
 
-fn ensure_table(env: &Env, key: &str) -> Result<(), TracingError> {
+fn ensure_table(env: &Env, key: &str) -> Result<(), Error> {
     match env.get(key) {
         Some(Value::Table(_)) | None => Ok(()),
         Some(_) => Err(config_error(key, "expected table")),
     }
 }
 
-fn map_env_error(key: &str, error: quick_base_env::EnvError) -> TracingError {
+fn map_env_error(key: &str, error: quick_base_env::Error) -> Error {
     config_error(key, error.to_string())
 }
 
-fn string(env: &Env, key: &str, default: &str) -> Result<String, TracingError> {
+fn string(env: &Env, key: &str, default: &str) -> Result<String, Error> {
     if value(env, key).is_none() {
         return Ok(default.to_string());
     }
@@ -205,14 +205,14 @@ fn string(env: &Env, key: &str, default: &str) -> Result<String, TracingError> {
         .map_err(|error| map_env_error(key, error))
 }
 
-fn boolean(env: &Env, key: &str, default: bool) -> Result<bool, TracingError> {
+fn boolean(env: &Env, key: &str, default: bool) -> Result<bool, Error> {
     if value(env, key).is_none() {
         return Ok(default);
     }
     env.get_bool(key).map_err(|error| map_env_error(key, error))
 }
 
-fn array_of_strings(env: &Env, key: &str) -> Result<Vec<String>, TracingError> {
+fn array_of_strings(env: &Env, key: &str) -> Result<Vec<String>, Error> {
     let Some(raw) = value(env, key) else {
         return Ok(Vec::new());
     };
@@ -251,7 +251,7 @@ fn parse_format(
     section: &str,
     default_date: &str,
     default_ansi: &str,
-) -> Result<FormatConfig, TracingError> {
+) -> Result<FormatConfig, Error> {
     let prefix = format!("tracing.{section}");
 
     let format_key = format!("{prefix}.format");
@@ -349,7 +349,7 @@ fn resolve_dir(base: &Path, configured: &str) -> PathBuf {
     }
 }
 
-fn parse_max_files(env: &Env) -> Result<Option<usize>, TracingError> {
+fn parse_max_files(env: &Env) -> Result<Option<usize>, Error> {
     let key = "tracing.file.max_files";
     if value(env, key).is_none() {
         return Ok(Some(DEFAULT_MAX_FILES));
@@ -367,7 +367,7 @@ fn parse_max_files(env: &Env) -> Result<Option<usize>, TracingError> {
     }
 }
 
-fn parse_max_size(env: &Env) -> Result<Option<u64>, TracingError> {
+fn parse_max_size(env: &Env) -> Result<Option<u64>, Error> {
     let key = "tracing.file.max_size";
     let Some(raw) = value(env, key) else {
         return Ok(Some(DEFAULT_MAX_SIZE));

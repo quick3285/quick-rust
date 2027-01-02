@@ -1,6 +1,6 @@
 //! Initialization contracts for modules with process-wide state.
 
-use crate::error::ModuleInitError;
+use crate::error::InitError;
 use crate::registry::{get, get_optional, register};
 
 /// A module that can be initialized once and read globally.
@@ -28,7 +28,7 @@ pub trait Module: Sized + Send + Sync + 'static {
     ///
     /// Idempotent: when the module is already registered with the same type the
     /// existing instance is returned without calling [`Module::bootstrap`] again.
-    fn init() -> Result<&'static Self, ModuleInitError<Self::Error>> {
+    fn init() -> Result<&'static Self, InitError<Self::Error>> {
         register_once(Self::bootstrap)
     }
 
@@ -67,20 +67,18 @@ pub trait ModuleWithOptions: Module {
     /// Idempotent: when the module is already registered with the same type the
     /// existing instance is returned without calling
     /// [`ModuleWithOptions::bootstrap_with`] again (the options are ignored).
-    fn init_with_options(
-        options: Self::Options,
-    ) -> Result<&'static Self, ModuleInitError<Self::Error>> {
+    fn init_with_options(options: Self::Options) -> Result<&'static Self, InitError<Self::Error>> {
         register_once(|| Self::bootstrap_with(options))
     }
 }
 
 fn register_once<T: Module>(
     build: impl FnOnce() -> Result<T, T::Error>,
-) -> Result<&'static T, ModuleInitError<T::Error>> {
+) -> Result<&'static T, InitError<T::Error>> {
     if let Some(existing) = get_optional::<T>(T::NAME) {
         return Ok(existing);
     }
-    let value = build().map_err(ModuleInitError::Module)?;
+    let value = build().map_err(InitError::Module)?;
     match register(T::NAME, value) {
         Ok(registered) => Ok(registered),
         Err(error) => {
@@ -89,7 +87,7 @@ fn register_once<T: Module>(
             if let Some(existing) = get_optional::<T>(T::NAME) {
                 Ok(existing)
             } else {
-                Err(ModuleInitError::Registry(error))
+                Err(InitError::Registry(error))
             }
         }
     }

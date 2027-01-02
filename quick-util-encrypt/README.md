@@ -2,7 +2,7 @@
 
 Stateless encryption, hashing, and message authentication helpers for server-side development: MD5 / SHA-1 / SHA-256 / SHA-512 digests, HMAC, AES-GCM and AES-CBC, RSA (OAEP, PKCS#1 v1.5, PSS, PEM parsing in memory), and secure random bytes.
 
-This is a base utility crate: it performs **no file or configuration I/O** and never touches the environment. Keys are supplied as byte slices or in-memory PEM text (or generated), and every fallible operation reports `EncryptError` (implements `std::error::Error`) instead of panicking.
+This is a base utility crate: it performs **no file or configuration I/O** and never touches the environment. Keys are supplied as byte slices or in-memory PEM text (or generated), and every fallible operation reports `Error` (implements `std::error::Error`) instead of panicking.
 
 ## Install
 
@@ -16,10 +16,10 @@ quick-util-encrypt = { path = "quick-util-encrypt" }
 ```rust
 use quick_util_encrypt::{
     aes256_gcm_decrypt, aes256_gcm_encrypt, generate_rsa_keypair, hmac_sha256,
-    random_bytes, sha256, verify_hmac_sha256, EncryptError, RsaPrivateKey, RsaPublicKey,
+    random_bytes, sha256, verify_hmac_sha256, Error, RsaPrivateKey, RsaPublicKey,
 };
 
-fn run() -> Result<(), EncryptError> {
+fn run() -> Result<(), Error> {
 // Digests return raw bytes; encode them with quick-util-encode when text is needed.
 let digest = sha256("hello");                                  // [u8; 32]
 
@@ -67,34 +67,34 @@ Ok(())
 | `aes128_cbc_encrypt` / `aes128_cbc_decrypt` | 16 bytes | `iv (16) || ciphertext` (PKCS#7 padding) |
 | `aes256_cbc_encrypt` / `aes256_cbc_decrypt` | 32 bytes | `iv (16) || ciphertext` (PKCS#7 padding) |
 
-- **AES-GCM** is the recommended mode. Every encryption generates a fresh 12-byte nonce from the operating system random source and prepends it to the output, so decryption needs only the key. The `aad` argument is authenticated but not encrypted; pass `&[]` when unused, and pass the identical value when decrypting. Any key mismatch, wrong `aad`, or modified ciphertext returns `EncryptError::DecryptFailed`.
+- **AES-GCM** is the recommended mode. Every encryption generates a fresh 12-byte nonce from the operating system random source and prepends it to the output, so decryption needs only the key. The `aad` argument is authenticated but not encrypted; pass `&[]` when unused, and pass the identical value when decrypting. Any key mismatch, wrong `aad`, or modified ciphertext returns `Error::DecryptFailed`.
 - **AES-CBC** is provided for compatibility with existing protocols. It does **not** authenticate the ciphertext, so it cannot detect tampering or wrong keys reliably; prefer AES-GCM unless an external protocol requires CBC.
 
 ### RSA
 
 - Private keys parse from PKCS#8 (`-----BEGIN PRIVATE KEY-----`) or PKCS#1 (`-----BEGIN RSA PRIVATE KEY-----`) PEM text; public keys parse from SubjectPublicKeyInfo (`-----BEGIN PUBLIC KEY-----`) or PKCS#1 (`-----BEGIN RSA PUBLIC KEY-----`) PEM text. `to_pem` exports PKCS#8 private keys and SPKI public keys with LF line endings. PEM handling is purely in memory — this crate never opens files; reading or storing key files is the caller's responsibility.
-- `oaep_encrypt` / `oaep_decrypt` use RSA-OAEP with SHA-256 for both the label hash and MGF1. The maximum plaintext length is `k - 2 * 32 - 2` bytes (`RsaPublicKey::oaep_max_plaintext_len`); for larger payloads, encrypt the data with AES-GCM and wrap only the AES key with RSA. OAEP decryption failure returns `EncryptError::DecryptFailed` without distinguishing wrong key from corrupted input.
+- `oaep_encrypt` / `oaep_decrypt` use RSA-OAEP with SHA-256 for both the label hash and MGF1. The maximum plaintext length is `k - 2 * 32 - 2` bytes (`RsaPublicKey::oaep_max_plaintext_len`); for larger payloads, encrypt the data with AES-GCM and wrap only the AES key with RSA. OAEP decryption failure returns `Error::DecryptFailed` without distinguishing wrong key from corrupted input.
 - `pkcs1v15_sign` / `pkcs1v15_verify` and `pss_sign` / `pss_verify` use SHA-256; PSS uses a salt length equal to the SHA-256 output size (32 bytes). Verification functions return `Ok(true)` for a valid signature and `Ok(false)` for an invalid one; `Err` indicates the operation itself could not be performed.
 - `generate_rsa_keypair(bits)` generates a key from the operating system random source; `bits` must be at least 1024, and 2048 or 3072 is recommended. The pair is returned as `(private, public)`.
 
 ### Randomness and comparison
 
-- `random_bytes(len)` fills a new vector from the operating system's secure random source and fails with `EncryptError::RandomUnavailable` when the source is unavailable.
+- `random_bytes(len)` fills a new vector from the operating system's secure random source and fails with `Error::RandomUnavailable` when the source is unavailable.
 - `constant_time_eq` compares two byte slices without leaking their contents through timing; different lengths are unequal.
 
 ### Errors
 
 | Variant | Meaning |
 | --- | --- |
-| `EncryptError::InvalidKeyLength { algorithm, expected, actual }` | AES key length does not match the selected algorithm |
-| `EncryptError::InvalidCiphertext { algorithm, reason }` | Ciphertext is too short or not block-aligned |
-| `EncryptError::EncryptFailed { algorithm }` | Encryption failed (for example input too long for the mode) |
-| `EncryptError::DecryptFailed { algorithm }` | GCM authentication, CBC padding, or RSA-OAEP decryption failed |
-| `EncryptError::InvalidKey { message }` | PEM text could not be parsed or a key could not be exported |
-| `EncryptError::KeyGeneration { message }` | RSA key size rejected or generation failed |
-| `EncryptError::MessageTooLong { max, actual }` | Plaintext exceeds the RSA-OAEP limit for the key |
-| `EncryptError::RsaOperation { message }` | Other RSA failure (signing, verification infrastructure) |
-| `EncryptError::RandomUnavailable { message }` | Operating system random source failed |
+| `Error::InvalidKeyLength { algorithm, expected, actual }` | AES key length does not match the selected algorithm |
+| `Error::InvalidCiphertext { algorithm, reason }` | Ciphertext is too short or not block-aligned |
+| `Error::EncryptFailed { algorithm }` | Encryption failed (for example input too long for the mode) |
+| `Error::DecryptFailed { algorithm }` | GCM authentication, CBC padding, or RSA-OAEP decryption failed |
+| `Error::InvalidKey { message }` | PEM text could not be parsed or a key could not be exported |
+| `Error::KeyGeneration { message }` | RSA key size rejected or generation failed |
+| `Error::MessageTooLong { max, actual }` | Plaintext exceeds the RSA-OAEP limit for the key |
+| `Error::RsaOperation { message }` | Other RSA failure (signing, verification infrastructure) |
+| `Error::RandomUnavailable { message }` | Operating system random source failed |
 
 ## API
 

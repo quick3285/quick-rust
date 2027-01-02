@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use arc_swap::ArcSwap;
 
-use crate::error::RegistryError;
+use crate::error::Error;
 
 type AnyValue = &'static (dyn Any + Send + Sync);
 
@@ -41,18 +41,13 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 ///
 /// The value is leaked to obtain a `&'static` reference and marked as registered
 /// in the module table within the same snapshot swap. Fails with
-/// [`RegistryError::AlreadyRegistered`] when the module name is already taken,
-/// and with [`RegistryError::WriteLockPoisoned`] when the write lock is poisoned.
-pub fn register<T: Any + Send + Sync>(
-    module: &'static str,
-    value: T,
-) -> Result<&'static T, RegistryError> {
-    let _guard = WRITE_LOCK
-        .lock()
-        .map_err(|_| RegistryError::WriteLockPoisoned)?;
+/// [`Error::AlreadyRegistered`] when the module name is already taken,
+/// and with [`Error::WriteLockPoisoned`] when the write lock is poisoned.
+pub fn register<T: Any + Send + Sync>(module: &'static str, value: T) -> Result<&'static T, Error> {
+    let _guard = WRITE_LOCK.lock().map_err(|_| Error::WriteLockPoisoned)?;
     let current = SNAPSHOT.load_full();
     if current.modules.contains(module) {
-        return Err(RegistryError::AlreadyRegistered { module });
+        return Err(Error::AlreadyRegistered { module });
     }
     let leaked: &'static T = Box::leak(Box::new(value));
     let entry = ValueEntry {
@@ -69,15 +64,13 @@ pub fn register<T: Any + Send + Sync>(
 /// Marks `module` as registered without storing a value.
 ///
 /// Use this for modules that have no process-wide instance. Fails with
-/// [`RegistryError::AlreadyRegistered`] when the name is already registered, and
-/// with [`RegistryError::WriteLockPoisoned`] when the write lock is poisoned.
-pub fn register_module(module: &'static str) -> Result<(), RegistryError> {
-    let _guard = WRITE_LOCK
-        .lock()
-        .map_err(|_| RegistryError::WriteLockPoisoned)?;
+/// [`Error::AlreadyRegistered`] when the name is already registered, and
+/// with [`Error::WriteLockPoisoned`] when the write lock is poisoned.
+pub fn register_module(module: &'static str) -> Result<(), Error> {
+    let _guard = WRITE_LOCK.lock().map_err(|_| Error::WriteLockPoisoned)?;
     let current = SNAPSHOT.load_full();
     if current.modules.contains(module) {
-        return Err(RegistryError::AlreadyRegistered { module });
+        return Err(Error::AlreadyRegistered { module });
     }
     let mut next = (*current).clone();
     next.modules.insert(module);
@@ -87,23 +80,21 @@ pub fn register_module(module: &'static str) -> Result<(), RegistryError> {
 
 /// Returns the value registered for `module`, upcast to `T`.
 ///
-/// Reading is lock-free. Fails with [`RegistryError::NotRegistered`] when the
+/// Reading is lock-free. Fails with [`Error::NotRegistered`] when the
 /// module has no registered value (including modules registered only through
-/// [`register_module`]) and with [`RegistryError::TypeMismatch`] when the
+/// [`register_module`]) and with [`Error::TypeMismatch`] when the
 /// registered value is not a `T`.
-pub fn get<T: Any + Send + Sync>(module: &'static str) -> Result<&'static T, RegistryError> {
+pub fn get<T: Any + Send + Sync>(module: &'static str) -> Result<&'static T, Error> {
     let snapshot = SNAPSHOT.load();
     let Some(entry) = snapshot.values.get(module).copied() else {
-        return Err(RegistryError::NotRegistered { module });
+        return Err(Error::NotRegistered { module });
     };
     let value: AnyValue = entry.value;
-    value
-        .downcast_ref::<T>()
-        .ok_or(RegistryError::TypeMismatch {
-            module,
-            expected: type_name::<T>(),
-            actual: entry.type_name,
-        })
+    value.downcast_ref::<T>().ok_or(Error::TypeMismatch {
+        module,
+        expected: type_name::<T>(),
+        actual: entry.type_name,
+    })
 }
 
 /// Optionally returns the value registered for `module`, upcast to `T`.

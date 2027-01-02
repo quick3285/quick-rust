@@ -59,5 +59,5 @@ mod module;
 #[cfg(test)]
 mod test_support;
 
-pub use error::PostgresError;
+pub use error::Error;
 pub use module::{Postgres, global, init};

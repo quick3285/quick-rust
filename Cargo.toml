@@ -3,8 +3,10 @@ resolver = "3"
 members = [
   "quick-db",
   "quick-base-env",
+  "quick-base-lang",
   "quick-base-module",
   "quick-base-tracing",
+  "quick-web-base",
   "quick-db-mysql",
   "quick-db-postgres",
   "quick-util",

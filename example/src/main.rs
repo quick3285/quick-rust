@@ -35,8 +35,8 @@
 //! When no MySQL server is reachable (or `t_user` is missing) the database part
 //! reports the error and the example still exits successfully.
 
-use quick_base_env::{EnvError, Env};
-use quick_db::{Error, Executor, Fragment, Pool, Row, args, fields};
+use quick_base_env::{Env, Error as EnvError};
+use quick_db::{Error as DbError, Executor, Fragment, Pool, Row, args, fields};
 use serde::{Deserialize, Serialize};
 
 /// One `t_user` row mapped from a page query result by column name.
@@ -90,7 +90,7 @@ fn unix_now() -> i64 {
         .unwrap_or_default()
 }
 
-async fn run_database_part() -> Result<(), Error> {
+async fn run_database_part() -> Result<(), DbError> {
     // `quick_db_mysql::init()` registers the `"mysql"` driver, making it the
     // default driver: `Pool::connect` connects through it with the default
     // scope (`scope = None`), i.e. `[mysql]`. `Pool::connect_driver("mysql")`
@@ -112,7 +112,7 @@ async fn run_database_part() -> Result<(), Error> {
     Ok(())
 }
 
-async fn query_user_page(mut pool: Pool, page: i64, page_size: i64) -> Result<(), Error> {
+async fn query_user_page(mut pool: Pool, page: i64, page_size: i64) -> Result<(), DbError> {
     let filter = UserFilter { role_washer: 1 };
     let mut f = Fragment::new("from t_user where 1 = 1");
     f.push(" and role_washer = {role_washer}", fields!(filter)?);
@@ -174,7 +174,7 @@ fn insert_user_fragment(phone: &str, nickname: &str, create_time: i64) -> Fragme
 
 /// Committed transaction: insert a user, read the uncommitted row back through
 /// the same transaction, then commit.
-async fn create_user_transaction(pool: Pool, phone: &str, nickname: &str) -> Result<(), Error> {
+async fn create_user_transaction(pool: Pool, phone: &str, nickname: &str) -> Result<(), DbError> {
     let mut tx = pool.begin_transaction().await?;
 
     let insert = insert_user_fragment(phone, nickname, unix_now());
@@ -214,7 +214,7 @@ async fn rollback_user_transaction(
     mut pool: Pool,
     phone: &str,
     nickname: &str,
-) -> Result<(), Error> {
+) -> Result<(), DbError> {
     let mut tx = pool.begin_transaction().await?;
 
     let insert = insert_user_fragment(phone, nickname, unix_now());

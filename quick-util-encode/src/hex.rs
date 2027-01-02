@@ -1,6 +1,6 @@
 //! Hexadecimal encoding and decoding.
 
-use crate::EncodeError;
+use crate::Error;
 
 const LOWER_DIGITS: &[u8; 16] = b"0123456789abcdef";
 const UPPER_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
@@ -34,17 +34,17 @@ fn encode_with_digits(bytes: &[u8], digits: &[u8; 16]) -> String {
 }
 
 /// Decodes hexadecimal input, accepting both uppercase and lowercase letters.
-pub fn hex_decode(value: &str) -> Result<Vec<u8>, EncodeError> {
+pub fn hex_decode(value: &str) -> Result<Vec<u8>, Error> {
     let bytes = value.as_bytes();
     if !bytes.len().is_multiple_of(2) {
-        return Err(EncodeError::OddHexLength);
+        return Err(Error::OddHexLength);
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);
     for (pair_index, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
-        let high = hex_value(pair[0]).ok_or(EncodeError::InvalidHexCharacter {
+        let high = hex_value(pair[0]).ok_or(Error::InvalidHexCharacter {
             position: pair_index * 2,
         })?;
-        let low = hex_value(pair[1]).ok_or(EncodeError::InvalidHexCharacter {
+        let low = hex_value(pair[1]).ok_or(Error::InvalidHexCharacter {
             position: pair_index * 2 + 1,
         })?;
         out.push((high << 4) | low);
@@ -74,14 +74,14 @@ mod test {
 
     #[test]
     fn hex_rejects_bad_input_with_position() -> Result<(), Box<dyn std::error::Error>> {
-        ensure_eq(hex_decode("abc"), Err(EncodeError::OddHexLength))?;
+        ensure_eq(hex_decode("abc"), Err(Error::OddHexLength))?;
         ensure_eq(
             hex_decode("00zz"),
-            Err(EncodeError::InvalidHexCharacter { position: 2 }),
+            Err(Error::InvalidHexCharacter { position: 2 }),
         )?;
         ensure_eq(
             hex_decode("0g"),
-            Err(EncodeError::InvalidHexCharacter { position: 1 }),
+            Err(Error::InvalidHexCharacter { position: 1 }),
         )?;
         Ok(())
     }

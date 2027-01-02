@@ -26,5 +26,5 @@ mod rolling;
 #[cfg(test)]
 mod test_support;
 
-pub use error::TracingError;
+pub use error::Error;
 pub use module::{Tracing, global, init};
