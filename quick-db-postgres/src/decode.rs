@@ -1,7 +1,7 @@
-//! Decoding of `sqlx` PostgreSQL rows into `quick-db-api` values.
+//! Decoding of `sqlx` PostgreSQL rows into `quick-db` values.
 
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use quick_db_api::{Column, DatabaseError, OwnedRow, Value};
+use quick_db::{Column, DatabaseError, OwnedRow, Value};
 use sqlx::postgres::types::{Oid, PgTimeTz};
 use sqlx::postgres::{PgRow, PgValueRef, Postgres};
 use sqlx::types::{BigDecimal, Json, JsonValue, Uuid};

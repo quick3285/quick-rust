@@ -1,15 +1,15 @@
-//! MySQL database driver for [`quick_db_api`].
+//! MySQL database driver for [`quick_db`].
 //!
 //! [`init`] reads the `[mysql]` section of `quick-base-env`, validates it, and
-//! registers a [`Driver`](quick_db_api::Driver) named `"mysql"` with
-//! `quick-db-api`. Application code keeps using the driver-agnostic facade:
+//! registers a [`Driver`](quick_db::Driver) named `"mysql"` with
+//! `quick-db`. Application code keeps using the driver-agnostic facade:
 //!
 //! ```no_run
 //! async fn run() -> Result<(), Box<dyn std::error::Error>> {
 //!     quick_base_env::init(None)?;
 //!     quick_db_mysql::init()?;
 //!
-//!     let pool = quick_db_api::Pool::connect().await?;
+//!     let pool = quick_db::Pool::connect().await?;
 //!     let mut connection = pool.acquire().await?;
 //!     let mut transaction = connection.begin_transaction().await?;
 //!     transaction.commit().await?;
@@ -18,7 +18,7 @@
 //! ```
 //!
 //! `sqlx` is used internally and is not part of the public API. Rows are
-//! decoded into `quick_db_api::Value` as follows:
+//! decoded into `quick_db::Value` as follows:
 //!
 //! - integer columns → `Int` / `Uint` (unsigned and `BOOLEAN`/`TINYINT(1)` are
 //!   read as signed integers; unsigned columns as `Uint`)

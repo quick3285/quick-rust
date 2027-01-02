@@ -1,10 +1,10 @@
 # Module Index
 
-Crate: `quick-db-api`  
+Crate: `quick-db`  
 Role: driver-agnostic database API shared by database drivers such as `quick-db-mysql` and `quick-db-postgres`: SQL fragments with bound and raw placeholders, dialect compilation, dynamic values, row reading, serde-based struct mapping, a concrete facade (`Pool` / `Connection` / `Transaction`) over registered drivers, the driver registry and backend traits, domain-separated error types, and execution result types. No IO, no async runtime.  
 Dependencies: `serde` (row mapping and `fields!` serialization; derive available to tests/examples via the `derive` feature).
 
-Configuration: none — `quick-db-api` never reads configuration; sections are owned by driver crates. [`env.template.toml`](env.template.toml) at the crate root documents the shared conventions (section = driver, `[<driver>.<scope>]` = named scope, shared pool keys) with commented example values; it is reference only.
+Configuration: none — `quick-db` never reads configuration; sections are owned by driver crates. [`env.template.toml`](env.template.toml) at the crate root documents the shared conventions (section = driver, `[<driver>.<scope>]` = named scope, shared pool keys) with commented example values; it is reference only.
 
 ## Source layout
 

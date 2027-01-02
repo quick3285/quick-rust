@@ -4,8 +4,8 @@
 //! `quick_base_tracing::init()` installs the global subscriber from the optional
 //! `[tracing]` section (every field has a default, so the section may be
 //! omitted), and `quick_db_mysql::init()` validates `[mysql]` and registers the
-//! `"mysql"` driver with `quick-db-api`. Application code only talks to the
-//! `quick_db_api` facade (`Pool`, `Fragment`, `args!`, `fields!`, `Executor`,
+//! `"mysql"` driver with `quick-db`. Application code only talks to the
+//! `quick_db` facade (`Pool`, `Fragment`, `args!`, `fields!`, `Executor`,
 //! `Row`); `sqlx` stays inside the driver.
 //!
 //! The database part shows a paginated `t_user` query: one shared `Fragment`
@@ -36,7 +36,7 @@
 //! reports the error and the example still exits successfully.
 
 use quick_base_env::{EnvError, Environment};
-use quick_db_api::{Error, Executor, Fragment, Pool, Row, args, fields};
+use quick_db::{Error, Executor, Fragment, Pool, Row, args, fields};
 use serde::{Deserialize, Serialize};
 
 /// One `t_user` row mapped from a page query result by column name.

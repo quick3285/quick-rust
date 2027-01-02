@@ -1,12 +1,12 @@
 # quick-db-postgres
 
-PostgreSQL driver for [`quick-db-api`](../quick-db-api/README.md). It reads the `[postgres]` section of [`quick-base-env`](../quick-base-env/README.md), registers the `"postgres"` driver at startup, and implements the `quick-db-api` backend traits over `sqlx`. Application code keeps using the driver-agnostic `Pool` / `Connection` / `Transaction` facade; `sqlx` stays private.
+PostgreSQL driver for [`quick-db`](../quick-db/README.md). It reads the `[postgres]` section of [`quick-base-env`](../quick-base-env/README.md), registers the `"postgres"` driver at startup, and implements the `quick-db` backend traits over `sqlx`. Application code keeps using the driver-agnostic `Pool` / `Connection` / `Transaction` facade; `sqlx` stays private.
 
 ## Usage
 
 ```toml
 [dependencies]
-quick-db-api = { path = "quick-db-api" }
+quick-db = { path = "quick-db" }
 quick-base-env = { path = "quick-base-env" }
 quick-db-postgres = { path = "quick-db-postgres" }
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +31,7 @@ max_connections = 4
 ```
 
 ```rust
-use quick_db_api::{Executor, Fragment, Pool, args};
+use quick_db::{Executor, Fragment, Pool, args};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -63,14 +63,14 @@ struct InsertedUser {
     id: i64,
 }
 
-async fn insert_user(pool: &Pool) -> Result<Option<InsertedUser>, quick_db_api::Error> {
+async fn insert_user(pool: &Pool) -> Result<Option<InsertedUser>, quick_db::Error> {
     // PostgreSQL returns generated keys through `RETURNING`, not `last_insert_id`.
     let mut query = Fragment::new("insert into users (name) values ({name}) returning id");
     query.bind(args![name = "hello"]);
     pool.query_one(&query).await
 }
 
-async fn write(pool: &Pool) -> Result<(), quick_db_api::Error> {
+async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
     let mut connection = pool.acquire().await?;
     let mut transaction = connection.begin_transaction().await?;
     transaction
@@ -81,7 +81,7 @@ async fn write(pool: &Pool) -> Result<(), quick_db_api::Error> {
 }
 ```
 
-- Call `quick_base_env::init(None)` before `quick_db_postgres::init()`; `init()` validates `[postgres]`, installs the driver handle, and registers it with `quick-db-api` under the name `"postgres"`. Calling it again returns the same handle.
+- Call `quick_base_env::init(None)` before `quick_db_postgres::init()`; `init()` validates `[postgres]`, installs the driver handle, and registers it with `quick-db` under the name `"postgres"`. Calling it again returns the same handle.
 - `quick_db_postgres::global()` returns the installed handle and panics if `init()` was not called.
 - Scopes: `scope = None` selects `[postgres]` through `Pool::connect()` (or `Pool::connect_driver("postgres")` when other drivers may be registered first); `Some(scope)` selects `[postgres.<scope>]` merged over `[postgres]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("postgres", Some("analytics"))`. Unknown scopes fail with `PostgresError::UnknownScope` before any connection is attempted.
 - `quick-db-postgres` uses `sqlx` with `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, and `uuid`.
@@ -117,7 +117,7 @@ Scope names under `[postgres.<scope>]` may contain letters, digits, `_`, and `-`
 
 ## Value decoding
 
-Rows are decoded into `quick_db_api::Value`; read them with `row.get::<T>(name)` / `row.get_optional::<T>(name)`:
+Rows are decoded into `quick_db::Value`; read them with `row.get::<T>(name)` / `row.get_optional::<T>(name)`:
 
 | PostgreSQL type | `Value` | Notes |
 | --- | --- | --- |
@@ -155,9 +155,9 @@ chrono types mapped through serde should parse this text (chrono's default forma
 
 ## Behaviour notes
 
-- Prepared statements are used for every query; `$1`, `$2`, ... placeholders come from `quick_db_api::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
+- Prepared statements are used for every query; `$1`, `$2`, ... placeholders come from `quick_db::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
 - Transactions commit / roll back through `sqlx::Transaction`. Dropping a transaction without finishing it starts a rollback through `sqlx`'s drop hook.
-- Errors from this crate are wrapped in `quick_db_api::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `PostgresError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
+- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `PostgresError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
 - The test suite does not require a PostgreSQL server; it covers configuration parsing, validation, driver registration, and mapping parsed config into `sqlx` connection options. Row decoding and real queries should be verified against a live database.
 
 Full source layout, configuration rules, and API tables: [index.md](index.md)

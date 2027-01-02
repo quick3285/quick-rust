@@ -4,8 +4,8 @@
 //! `quick_base_tracing::init()` installs the global subscriber from the optional
 //! `[tracing]` section (every field has a default, so the section may be
 //! omitted), and `quick_db_mysql::init()` validates `[mysql]` and registers the
-//! `"mysql"` driver with `quick-db-api`. Application code only talks to the
-//! `quick_db_api` facade (`Pool`, `Fragment`, `args!`, `fields!`, `Executor`,
+//! `"mysql"` driver with `quick-db`. Application code only talks to the
+//! `quick_db` facade (`Pool`, `Fragment`, `args!`, `fields!`, `Executor`,
 //! `Row`); `sqlx` stays inside the driver.
 //!
 //! The database part shows a paginated `t_user` query: one shared `Fragment`
@@ -27,16 +27,16 @@
 //! Run from the repository root:
 //!
 //! ```text
-//! cargo run -p example-db-api -- --env:path=example/example-db-api
-//! cargo run -p example-db-api -- --env:path=example/example-db-api --env:name=prod --env:host=10.0.0.5
-//! cargo run -p example-db-api -- --env:path=example/example-db-api --env:mysql.host=10.0.0.9 --env:mysql.password=secret
+//! cargo run -p example-db -- --env:path=example/example-db
+//! cargo run -p example-db -- --env:path=example/example-db --env:name=prod --env:host=10.0.0.5
+//! cargo run -p example-db -- --env:path=example/example-db --env:mysql.host=10.0.0.9 --env:mysql.password=secret
 //! ```
 //!
 //! When no MySQL server is reachable (or `t_user` is missing) the database part
 //! reports the error and the example still exits successfully.
 
 use quick_base_env::{EnvError, Environment};
-use quick_db_api::{Error, Executor, Fragment, Pool, Row, args, fields};
+use quick_db::{Error, Executor, Fragment, Pool, Row, args, fields};
 use serde::{Deserialize, Serialize};
 
 /// One `t_user` row mapped from a page query result by column name.
@@ -68,7 +68,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print_mysql_settings(quick_base_env::global())?;
 
     if let Err(error) = run_database_part().await {
-        tracing::warn!(target: "example-db-api", error = %error, "database part skipped");
+        tracing::warn!(target: "example-db", error = %error, "database part skipped");
         println!("database part skipped: {error}");
     }
 
@@ -139,7 +139,7 @@ async fn query_user_page(mut pool: Pool, page: i64, page_size: i64) -> Result<()
     } else {
         (total + page_size - 1) / page_size
     };
-    tracing::info!(target: "example-db-api", page, pages, total, "t_user page loaded");
+    tracing::info!(target: "example-db", page, pages, total, "t_user page loaded");
     println!("t_user page {page}/{pages} (total {total}, page_size {page_size})");
 
     for row in rows {

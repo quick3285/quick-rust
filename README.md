@@ -8,11 +8,11 @@ Library crates live directly at the repository root in directories named exactly
 
 | Crate | Directory | Responsibility |
 | --- | --- | --- |
-| [`quick-db-api`](quick-db-api/README.md) | `quick-db-api/` | Driver-agnostic database API: `Fragment` with `{name}` / `{N}` / `{}` bind placeholders and `@{...}` raw placeholders compiled per dialect, `Bindings` with `args!` / `fields!`, `Value`, `Row`, serde-based struct mapping for `query`, three error domains (`CompileError` / `DatabaseError` / `MappingError` under `Error`), `Pool` / `Connection` / `Transaction` facade, and the driver registry and backend traits (`Driver`, `PoolBackend`, `ConnectionBackend`, `TransactionBackend`); `Pool::connect()` connects through the first registered driver while `Pool::connect_driver` selects a driver by name |
+| [`quick-db`](quick-db/README.md) | `quick-db/` | Driver-agnostic database API: `Fragment` with `{name}` / `{N}` / `{}` bind placeholders and `@{...}` raw placeholders compiled per dialect, `Bindings` with `args!` / `fields!`, `Value`, `Row`, serde-based struct mapping for `query`, three error domains (`CompileError` / `DatabaseError` / `MappingError` under `Error`), `Pool` / `Connection` / `Transaction` facade, and the driver registry and backend traits (`Driver`, `PoolBackend`, `ConnectionBackend`, `TransactionBackend`); `Pool::connect()` connects through the first registered driver while `Pool::connect_driver` selects a driver by name |
 | [`quick-base-env`](quick-base-env/README.md) | `quick-base-env/` | TOML environment configuration: `env.toml`, imported `files`, `${...}` placeholders, encrypted `@enc(...)` values, `--env:` command-line overrides, and a process-wide `init(key)` / `global()` accessor |
 | [`quick-base-tracing`](quick-base-tracing/README.md) | `quick-base-tracing/` | Text logging initialization from the `[tracing]` section of `quick-base-env`: console / file / both outputs, filtering, timestamp format, and time- or size-based rotation |
-| [`quick-db-mysql`](quick-db-mysql/README.md) | `quick-db-mysql/` | MySQL driver for `quick-db-api`: reads `[mysql]` (default scope) and named `[mysql.<scope>]` scopes, registers the `"mysql"` driver in `init()`, and implements the backend traits over `sqlx` |
-| [`quick-db-postgres`](quick-db-postgres/README.md) | `quick-db-postgres/` | PostgreSQL driver for `quick-db-api`: reads `[postgres]` (default scope) and named `[postgres.<scope>]` scopes, registers the `"postgres"` driver in `init()`, and implements the backend traits over `sqlx` |
+| [`quick-db-mysql`](quick-db-mysql/README.md) | `quick-db-mysql/` | MySQL driver for `quick-db`: reads `[mysql]` (default scope) and named `[mysql.<scope>]` scopes, registers the `"mysql"` driver in `init()`, and implements the backend traits over `sqlx` |
+| [`quick-db-postgres`](quick-db-postgres/README.md) | `quick-db-postgres/` | PostgreSQL driver for `quick-db`: reads `[postgres]` (default scope) and named `[postgres.<scope>]` scopes, registers the `"postgres"` driver in `init()`, and implements the backend traits over `sqlx` |
 | [`quick-util`](quick-util/README.md) | `quick-util/` | Aggregate crate re-exporting the six `quick-util-*` crates as modules |
 | [`quick-util-encode`](quick-util-encode/README.md) | `quick-util-encode/` | Base64, hex, URL percent encoding, HTML escaping |
 | [`quick-util-encrypt`](quick-util-encrypt/README.md) | `quick-util-encrypt/` | Hashing (MD5, SHA-1, SHA-256, SHA-512), HMAC, AES-GCM / AES-CBC, RSA (OAEP, PKCS#1 v1.5, PSS, PEM in memory), random bytes |
@@ -20,11 +20,11 @@ Library crates live directly at the repository root in directories named exactly
 | [`quick-util-str`](quick-util-str/README.md) | `quick-util-str/` | String width, truncation, masking, case conversion, whitespace, splitting, joining, formatting, random strings |
 | [`quick-util-time`](quick-util-time/README.md) | `quick-util-time/` | UTC time, Unix timestamps, RFC 3339, pattern formats, durations |
 | [`quick-util-uuid`](quick-util-uuid/README.md) | `quick-util-uuid/` | Random, time-ordered, and name-based UUID generation with validation/normalization helpers |
-| [`example`](example/) | `example/` | Runnable example: `quick-base-env` configuration, `quick-base-tracing` logging, a paginated `t_user` query, and transaction commit / rollback demos through `quick-db-api` and `quick-db-mysql` |
-| `example-db-api` | `example/example-db-api/` | Runnable database example inside `example/`, with the same `t_user` query and transaction demo under its own package name |
+| [`example`](example/) | `example/` | Runnable example: `quick-base-env` configuration, `quick-base-tracing` logging, a paginated `t_user` query, and transaction commit / rollback demos through `quick-db` and `quick-db-mysql` |
+| `example-db` | `example/example-db/` | Runnable database example inside `example/`, with the same `t_user` query and transaction demo under its own package name |
 | [`enctool`](tool/enctool/README.md) | `tool/enctool/` | CLI tool: `enctool [-t aes-gcm\|aes-cbc\|rsa] -e/-d <text> [-k <key> \| -f <key-file>]` encrypts to Base64 / decrypts; defaults match `quick-base-env` (`aes-gcm` + built-in key), `-h`/`--help` for usage |
 
-Every crate ships two documents: `README.md` for people and `index.md` as a structured API and source-layout reference. Configurable crates also ship `env.template.toml` templates with commented example values to copy into your own `env.toml`: `quick-base-env/`, `quick-base-tracing/`, `quick-db-mysql/`, and `quick-db-postgres/`; `quick-db-api/` has one documenting the shared database configuration conventions.
+Every crate ships two documents: `README.md` for people and `index.md` as a structured API and source-layout reference. Configurable crates also ship `env.template.toml` templates with commented example values to copy into your own `env.toml`: `quick-base-env/`, `quick-base-tracing/`, `quick-db-mysql/`, and `quick-db-postgres/`; `quick-db/` has one documenting the shared database configuration conventions.
 
 ## Quick start
 
@@ -62,9 +62,9 @@ cargo run -p example -- --env:path=example
 cargo run -p example -- --env:path=example --env:name=prod --env:host=10.0.0.5
 cargo run -p example -- --env:path=example --env:mysql.host=127.0.0.1 --env:mysql.user=root --env:mysql.password=secret
 
-cargo run -p example-db-api -- --env:path=example/example-db-api
-cargo run -p example-db-api -- --env:path=example/example-db-api --env:name=prod --env:host=10.0.0.5
-cargo run -p example-db-api -- --env:path=example/example-db-api --env:mysql.host=127.0.0.1 --env:mysql.user=root --env:mysql.password=secret
+cargo run -p example-db -- --env:path=example/example-db
+cargo run -p example-db -- --env:path=example/example-db --env:name=prod --env:host=10.0.0.5
+cargo run -p example-db -- --env:path=example/example-db --env:mysql.host=127.0.0.1 --env:mysql.user=root --env:mysql.password=secret
 
 cargo run -q -p enctool -- -h
 cargo run -q -p enctool -- -e "hello"

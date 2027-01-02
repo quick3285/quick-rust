@@ -1,6 +1,6 @@
-//! The `MySql` driver handle registered with `quick-db-api`.
+//! The `MySql` driver handle registered with `quick-db`.
 
-use quick_db_api::{BoxFuture, DatabaseError, Dialect, Driver, PoolBackend};
+use quick_db::{BoxFuture, DatabaseError, Dialect, Driver, PoolBackend};
 
 use crate::backend::{SqlxPool, connect_pool};
 use crate::config::Config;
@@ -9,7 +9,7 @@ use crate::config::Config;
 /// [`global`](crate::global).
 ///
 /// It owns the parsed `[mysql]` configuration and implements
-/// [`quick_db_api::Driver`], so `quick_db_api::Pool::connect()` (default
+/// [`quick_db::Driver`], so `quick_db::Pool::connect()` (default
 /// driver, scope `None`), `Pool::connect_driver("mysql")`, or
 /// `Pool::connect_with_scope(Some(scope))` /
 /// `Pool::connect_driver_with_scope("mysql", Some(scope))` opens a pool using

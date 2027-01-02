@@ -2,7 +2,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use quick_db_api::{Driver, register_driver, registered_driver};
+use quick_db::{Driver, register_driver, registered_driver};
 
 use crate::config::Config;
 use crate::driver::MySql;
@@ -15,7 +15,7 @@ static INIT_LOCK: Mutex<()> = Mutex::new(());
 ///
 /// Call `quick_base_env::init(None)` before calling this function. The first call
 /// validates the `[mysql]` configuration, installs the driver handle, and
-/// registers it with `quick-db-api` under the name `"mysql"`; later calls
+/// registers it with `quick-db` under the name `"mysql"`; later calls
 /// return the installed handle without parsing or registering again.
 pub fn init() -> Result<&'static MySql, MysqlError> {
     let _guard = INIT_LOCK
@@ -68,7 +68,7 @@ mod test {
     use super::*;
     use crate::test_support::{TempDir, block_on, ensure_eq};
     use quick_base_env::Environment;
-    use quick_db_api::{DatabaseError, Dialect, Pool};
+    use quick_db::{DatabaseError, Dialect, Pool};
 
     #[test]
     fn requires_init_and_registers_driver() -> Result<(), String> {

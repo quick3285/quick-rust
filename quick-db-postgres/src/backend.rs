@@ -1,6 +1,6 @@
-//! `sqlx`-backed implementations of the `quick-db-api` backend traits.
+//! `sqlx`-backed implementations of the `quick-db` backend traits.
 
-use quick_db_api::{
+use quick_db::{
     BoxFuture, ConnectionBackend, DatabaseError, Dialect, Error, ExecuteResult, Fragment, OwnedRow,
     PoolBackend, TransactionBackend, Value,
 };

@@ -5,8 +5,8 @@ use std::fmt;
 /// Errors reported by configuration parsing, driver setup, and row decoding.
 ///
 /// Errors from `sqlx` that happen while executing a query are wrapped directly
-/// as `quick_db_api::DatabaseError::Backend`; errors produced by this crate are
-/// wrapped the same way when they cross the `quick-db-api` boundary.
+/// as `quick_db::DatabaseError::Backend`; errors produced by this crate are
+/// wrapped the same way when they cross the `quick-db` boundary.
 #[derive(Debug)]
 pub enum PostgresError {
     /// A `[postgres]` configuration value has the wrong type or an invalid value.
@@ -36,7 +36,7 @@ pub enum PostgresError {
         /// Underlying decoding error message.
         message: String,
     },
-    /// The driver could not be registered with `quick-db-api`.
+    /// The driver could not be registered with `quick-db`.
     Register {
         /// Underlying registration error message.
         message: String,

@@ -1,8 +1,8 @@
 # Module Index
 
 Crate: `quick-db-postgres`  
-Role: PostgreSQL driver for `quick-db-api`: reads `[postgres]` from `quick-base-env`, registers the `"postgres"` driver at startup, and implements `PoolBackend` / `ConnectionBackend` / `TransactionBackend` over `sqlx::PgPool`. `sqlx` is a private dependency and never appears in public signatures.  
-Dependencies: `quick-db-api`, `quick-base-env`, `sqlx` (internal: `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, `uuid`), `chrono`, `toml`.
+Role: PostgreSQL driver for `quick-db`: reads `[postgres]` from `quick-base-env`, registers the `"postgres"` driver at startup, and implements `PoolBackend` / `ConnectionBackend` / `TransactionBackend` over `sqlx::PgPool`. `sqlx` is a private dependency and never appears in public signatures.  
+Dependencies: `quick-db`, `quick-base-env`, `sqlx` (internal: `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, `uuid`), `chrono`, `toml`.
 
 ## Source layout
 
@@ -12,9 +12,9 @@ Dependencies: `quick-db-api`, `quick-base-env`, `sqlx` (internal: `runtime-tokio
 | `src/error.rs` | `PostgresError`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
 | `src/config.rs` | `Config` / `ScopeConfig` / `SslMode`: `[postgres]` and `[postgres.<scope>]` parsing, defaults, validation, duration parsing |
 | `src/decode.rs` | `ColumnKind`, `classify(type_name)`, `decode_row(&PgRow) -> OwnedRow` |
-| `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db-api` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
-| `src/driver.rs` | `Postgres` handle implementing `quick_db_api::Driver` (`name = "postgres"`, `dialect = Postgres`, `connect(scope)`) |
-| `src/global.rs` | Process-wide `OnceLock<Postgres>` + `init()` / `global()`, registration with `quick-db-api` |
+| `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
+| `src/driver.rs` | `Postgres` handle implementing `quick_db::Driver` (`name = "postgres"`, `dialect = Postgres`, `connect(scope)`) |
+| `src/global.rs` | Process-wide `OnceLock<Postgres>` + `init()` / `global()`, registration with `quick-db` |
 | `src/test_support.rs` | Test helpers only (`cfg(test)`): `ensure_eq`, `ok`, `block_on`, `TempDir` |
 
 ## Configuration (`[postgres]`)
@@ -49,19 +49,19 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 - `[postgres]` is the default scope, selected with `scope = None` (`Pool::connect()`, or `Pool::connect_driver("postgres")` when `"postgres"` is not the default driver).
 - A sub-table `[postgres.<scope>]` defines a named scope, selected with `scope = Some("<scope>")` (`Pool::connect_with_scope(Some("<scope>"))` or `Pool::connect_driver_with_scope("postgres", Some("<scope>"))`); its present keys override the values inherited from `[postgres]`, while absent keys keep the base value.
 - `<scope>` must contain only letters, digits, `_`, `-`, and must not collide with a field name of `[postgres]`. `main` and `default` are ordinary names, not aliases.
-- An unknown scope fails with `PostgresError::UnknownScope` (wrapped as `quick_db_api::DatabaseError::Backend`).
+- An unknown scope fails with `PostgresError::UnknownScope` (wrapped as `quick_db::DatabaseError::Backend`).
 
 ## Driver startup and registration
 
-- `quick_db_postgres::init() -> Result<&'static Postgres, PostgresError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<Postgres>`, and registers it with `quick_db_api::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
+- `quick_db_postgres::init() -> Result<&'static Postgres, PostgresError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<Postgres>`, and registers it with `quick_db::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
 - `quick_db_postgres::global() -> &'static Postgres`: returns the installed handle; panics with a hint when `init()` was not called (R-030 pattern).
-- `quick_db_api::Pool::connect()` (when `"postgres"` is the default driver) / `Pool::connect_driver("postgres")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("postgres", Some(scope))` → `Postgres::connect(scope)` → resolve scope → `PgPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
+- `quick_db::Pool::connect()` (when `"postgres"` is the default driver) / `Pool::connect_driver("postgres")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("postgres", Some(scope))` → `Postgres::connect(scope)` → resolve scope → `PgPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 
 ## Execution
 
-- `Fragment` is compiled with `Dialect::Postgres` (`$1`, `$2`, ... placeholders for `{}` / `{0}` / `{name}`; `@{...}` raw SQL text is spliced) and bound values are encoded into `PgArguments` immediately: `Null` → `Option::<&str>::None`, `Bool` → `bool`, `Int` → `i64`, `Uint` → `i64` when it fits, otherwise `BigDecimal` (`NUMERIC`), `Float` → `f64`, `Text` → `&str`, `Bytes` → `&[u8]`. Compile failures surface as `quick_db_api::Error::Compile`; `sqlx` execution failures as `quick_db_api::Error::Database(DatabaseError::Backend { .. })`. Queries are executed as prepared statements via `sqlx::query(AssertSqlSafe(sql))` (`Query<'static, ...>` owns its SQL and arguments).
+- `Fragment` is compiled with `Dialect::Postgres` (`$1`, `$2`, ... placeholders for `{}` / `{0}` / `{name}`; `@{...}` raw SQL text is spliced) and bound values are encoded into `PgArguments` immediately: `Null` → `Option::<&str>::None`, `Bool` → `bool`, `Int` → `i64`, `Uint` → `i64` when it fits, otherwise `BigDecimal` (`NUMERIC`), `Float` → `f64`, `Text` → `&str`, `Bytes` → `&[u8]`. Compile failures surface as `quick_db::Error::Compile`; `sqlx` execution failures as `quick_db::Error::Database(DatabaseError::Backend { .. })`. Queries are executed as prepared statements via `sqlx::query(AssertSqlSafe(sql))` (`Query<'static, ...>` owns its SQL and arguments).
 - `execute` returns `ExecuteResult { affected_rows: result.rows_affected(), last_insert_id: None }` (PostgreSQL has no last insert id; use `INSERT ... RETURNING` + `query_one`).
-- `query_raw` maps every `PgRow` through `decode_row`; `query_one_raw` / `query` / `query_one` come from the `Executor` default implementations in `quick-db-api`.
+- `query_raw` maps every `PgRow` through `decode_row`; `query_one_raw` / `query` / `query_one` come from the `Executor` default implementations in `quick-db`.
 - `PoolBackend::execute` / `query_raw` run on `&PgPool`; `acquire` returns a `SqlxConnection` holding `PoolConnection<Postgres>`; `begin_transaction` returns a `SqlxTransaction<'c>` wrapping `sqlx::Transaction<'c, Postgres>` in an `Option`.
 - `TransactionBackend::commit` / `rollback` take the `sqlx::Transaction` out of the `Option` and consume it; an unfinished transaction is dropped with `Some(...)` so `sqlx::Transaction`'s drop hook rolls it back.
 
@@ -88,7 +88,7 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 | any other type name | `Text` or `Bytes` | unsupported types (arrays `_text` / `_int4`, ranges, `INTERVAL`, enums, composites, geometry, ...) fall back to raw bytes; UTF-8 valid → `Text`, otherwise `Bytes` |
 | SQL `NULL` (`ValueRef::is_null`) | `Null` | |
 
-Decode failures return `quick_db_api::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `PostgresError::Decode { column, message }`.
+Decode failures return `quick_db::DatabaseError::Backend` (inside `Error::Database` during queries) wrapping `PostgresError::Decode { column, message }`.
 
 Time zones: every pooled connection sets the session `TimeZone` to UTC through the startup option `-c TimeZone=UTC` (`connect_options()` calls `PgConnectOptions::options([("TimeZone", "UTC")])`; there is no time zone config key). `TIMESTAMPTZ` is decoded as `DateTime<Utc>` and rendered with an explicit `+00:00` offset regardless of the session time zone; `TIMESTAMP` is decoded as `NaiveDateTime` (literal, no offset, not converted); `DATE` / `TIME` have no zone; `TIMETZ` keeps the offset stored with the value. Bound values are text, so text written into `TIMESTAMPTZ` without an offset is interpreted in the session time zone (UTC), while text with an explicit offset is converted to that instant; text written into `TIMESTAMP` is stored as a literal.
 
@@ -98,7 +98,7 @@ Time zones: every pooled connection sets the session `TimeZone` to UTC through t
 | --- | --- |
 | `init() -> Result<&'static Postgres, PostgresError>` | Parse `[postgres]`, install handle, register `"postgres"` driver |
 | `global() -> &'static Postgres` | Installed handle; panics before `init()` |
-| `Postgres` | Driver handle; implements `quick_db_api::Driver`; `dialect() -> Dialect` |
+| `Postgres` | Driver handle; implements `quick_db::Driver`; `dialect() -> Dialect` |
 | `PostgresError` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
 
 ## Tests

@@ -316,7 +316,7 @@ impl Serializer for ValueSerializer {
 /// [`CompileError::SerializeParams`]. Returns `Result`, so call it with `?`:
 ///
 /// ```
-/// use quick_db_api::{Fragment, args, fields};
+/// use quick_db::{Fragment, args, fields};
 /// use serde::Serialize;
 ///
 /// #[derive(Serialize)]

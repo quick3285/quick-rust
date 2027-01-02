@@ -1,5 +1,5 @@
 [package]
-name = "quick-db-api"
+name = "quick-db"
 version.workspace = true
 edition.workspace = true
 

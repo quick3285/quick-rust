@@ -1,12 +1,12 @@
 # quick-db-mysql
 
-MySQL driver for [`quick-db-api`](../quick-db-api/README.md). It reads the `[mysql]` section of [`quick-base-env`](../quick-base-env/README.md), registers the `"mysql"` driver at startup, and implements the `quick-db-api` backend traits over `sqlx`. Application code keeps using the driver-agnostic `Pool` / `Connection` / `Transaction` facade; `sqlx` stays private.
+MySQL driver for [`quick-db`](../quick-db/README.md). It reads the `[mysql]` section of [`quick-base-env`](../quick-base-env/README.md), registers the `"mysql"` driver at startup, and implements the `quick-db` backend traits over `sqlx`. Application code keeps using the driver-agnostic `Pool` / `Connection` / `Transaction` facade; `sqlx` stays private.
 
 ## Usage
 
 ```toml
 [dependencies]
-quick-db-api = { path = "quick-db-api" }
+quick-db = { path = "quick-db" }
 quick-base-env = { path = "quick-base-env" }
 quick-db-mysql = { path = "quick-db-mysql" }
 serde = { version = "1", features = ["derive"] }
@@ -31,7 +31,7 @@ max_connections = 4
 ```
 
 ```rust
-use quick_db_api::{Executor, Fragment, Pool, args};
+use quick_db::{Executor, Fragment, Pool, args};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -56,7 +56,7 @@ async fn list_news() -> Result<Vec<News>, Box<dyn std::error::Error>> {
     Ok(news)
 }
 
-async fn write(pool: &Pool) -> Result<(), quick_db_api::Error> {
+async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
     let mut connection = pool.acquire().await?;
     let mut transaction = connection.begin_transaction().await?;
     let mut insert =
@@ -68,7 +68,7 @@ async fn write(pool: &Pool) -> Result<(), quick_db_api::Error> {
 }
 ```
 
-- Call `quick_base_env::init(None)` before `quick_db_mysql::init()`; `init()` validates `[mysql]`, installs the driver handle, and registers it with `quick-db-api`. Calling it again returns the same handle.
+- Call `quick_base_env::init(None)` before `quick_db_mysql::init()`; `init()` validates `[mysql]`, installs the driver handle, and registers it with `quick-db`. Calling it again returns the same handle.
 - `quick_db_mysql::global()` returns the installed handle and panics if `init()` was not called.
 - Scopes: `scope = None` selects `[mysql]` through `Pool::connect()` (or `Pool::connect_driver("mysql")` when other drivers may be registered first); `Some(scope)` selects `[mysql.<scope>]` merged over `[mysql]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("mysql", Some("analytics"))`. Unknown scopes fail with `MysqlError::UnknownScope` before any connection is attempted.
 - `quick-db-mysql` uses `sqlx` with `runtime-tokio`, `tls-rustls`, `mysql-rsa` (caching_sha2_password over non-TLS), `chrono`, and `bigdecimal`.
@@ -101,7 +101,7 @@ Scope names under `[mysql.<scope>]` may contain letters, digits, `_`, and `-`, a
 
 ## Value decoding
 
-Rows are decoded into `quick_db_api::Value`; read them with `row.get::<T>(name)` / `row.get_optional::<T>(name)`:
+Rows are decoded into `quick_db::Value`; read them with `row.get::<T>(name)` / `row.get_optional::<T>(name)`:
 
 | MySQL type | `Value` | Notes |
 | --- | --- | --- |
@@ -137,9 +137,9 @@ If you need another time zone, convert explicitly in application code (parse the
 
 ## Behaviour notes
 
-- Prepared statements are used for every query; `?` placeholders come from `quick_db_api::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
+- Prepared statements are used for every query; `?` placeholders come from `quick_db::Fragment` compilation (`{name}` / `{}` / `{N}` placeholders; `@{...}` raw text is spliced into the SQL).
 - Transactions commit / roll back through `sqlx::Transaction`. Dropping a transaction without finishing it starts a rollback through `sqlx`'s drop hook.
-- Errors from this crate are wrapped in `quick_db_api::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `MysqlError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
+- Errors from this crate are wrapped in `quick_db::DatabaseError::Backend { source }` (inside `Error::Database` for `execute` / `query_raw`) when crossing the facade boundary, so `source()` keeps the `MysqlError` (config / unknown scope / connect / decode) or the underlying `sqlx::Error` for query execution. SQL compilation and row-mapping failures stay in their own `Error::Compile` / `Error::Mapping` domains.
 - The test suite does not require a MySQL server; it covers configuration parsing, validation, driver registration, and mapping parsed config into `sqlx` connection options. Row decoding and real queries should be verified against a live database.
 
 Full source layout, configuration rules, and API tables: [index.md](index.md)

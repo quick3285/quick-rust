@@ -1,7 +1,7 @@
-//! Decoding of `sqlx` MySQL rows into `quick-db-api` values.
+//! Decoding of `sqlx` MySQL rows into `quick-db` values.
 
 use chrono::{NaiveDate, NaiveDateTime};
-use quick_db_api::{Column, DatabaseError, OwnedRow, Value};
+use quick_db::{Column, DatabaseError, OwnedRow, Value};
 use sqlx::mysql::types::MySqlTime;
 use sqlx::mysql::{MySql, MySqlRow, MySqlTypeInfo, MySqlValueRef};
 use sqlx::types::BigDecimal;

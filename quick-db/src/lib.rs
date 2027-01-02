@@ -55,7 +55,7 @@
 //! # Example
 //!
 //! ```
-//! use quick_db_api::{Dialect, Fragment, Value, args, fields};
+//! use quick_db::{Dialect, Fragment, Value, args, fields};
 //! use serde::Serialize;
 //!
 //! #[derive(Serialize)]

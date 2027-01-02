@@ -104,7 +104,7 @@ impl Bindings {
 /// # Examples
 ///
 /// ```
-/// use quick_db_api::{Fragment, args};
+/// use quick_db::{Fragment, args};
 ///
 /// let mut query = Fragment::new(
 ///     "select id from news where is_publish = {is_publish} limit {} offset {1}",

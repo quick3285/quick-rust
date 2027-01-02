@@ -1,4 +1,4 @@
-# quick-db-api
+# quick-db
 
 Driver-agnostic database API shared by database driver crates such as `quick-db-mysql` and `quick-db-postgres`. It defines how SQL is built with bound and raw placeholders, how values and rows are exchanged, and provides the concrete `Pool` / `Connection` / `Transaction` facade that application code uses. Behind the facade, drivers register themselves at startup and implement the backend traits; neither `sqlx` nor any other driver detail appears in application code.
 
@@ -27,14 +27,14 @@ Configuration: this crate reads no configuration itself; each driver crate owns 
 
 ```toml
 [dependencies]
-quick-db-api = { path = "quick-db-api" }
+quick-db = { path = "quick-db" }
 serde = { version = "1", features = ["derive"] }
 ```
 
 ### Building SQL
 
 ```rust
-use quick_db_api::{args, fields, Dialect, Fragment};
+use quick_db::{args, fields, Dialect, Fragment};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -42,7 +42,7 @@ struct Filter {
     is_publish: bool,
 }
 
-fn main() -> Result<(), quick_db_api::Error> {
+fn main() -> Result<(), quick_db::Error> {
     let filter = Filter { is_publish: true };
     let mut filter_fragment = Fragment::new("from news where 1 = 1");
     filter_fragment.push(" and is_publish = {is_publish}", fields!(filter)?);
@@ -86,7 +86,7 @@ Rules worth knowing:
 A driver crate registers itself at startup (for example `quick_db_mysql::init()`); after that, application code only needs this crate. The first registered driver becomes the default driver, so `Pool::connect()` connects to it without naming it:
 
 ```rust
-use quick_db_api::{Error, Executor, Fragment, Pool, args};
+use quick_db::{Error, Executor, Fragment, Pool, args};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -145,7 +145,7 @@ Methods that can only fail in one domain return that domain error directly (`Fra
 A driver crate implements `Driver` on a `'static` value and registers it from its startup function:
 
 ```rust
-use quick_db_api::{
+use quick_db::{
     BoxFuture, DatabaseError, Dialect, Driver, PoolBackend, register_driver,
 };
 
