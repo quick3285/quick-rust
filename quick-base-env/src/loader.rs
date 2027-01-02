@@ -9,23 +9,23 @@ use toml::Value;
 
 use crate::cli;
 use crate::crypto;
-use crate::environment::Environment;
 use crate::error::EnvError;
+use crate::module::Env;
 use crate::placeholder::{Resolver, substitute_value};
 
 const MAIN_FILE: &str = "env.toml";
 const ENV_SECTION: &str = "env";
 const FILES_KEY: &str = "files";
 
-/// Builder that configures where and how [`Environment::load`] reads configuration.
-pub struct EnvironmentBuilder {
+/// Builder that configures where and how [`Env::load`] reads configuration.
+pub struct EnvBuilder {
     path: Option<PathBuf>,
     args: Option<Vec<String>>,
     os_env: Option<HashMap<String, String>>,
     key: Option<String>,
 }
 
-impl EnvironmentBuilder {
+impl EnvBuilder {
     /// Creates a builder with default sources: executable directory, process arguments, process environment.
     pub fn new() -> Self {
         Self {
@@ -80,7 +80,7 @@ impl EnvironmentBuilder {
     }
 
     /// Loads and resolves the configuration.
-    pub fn load(self) -> Result<Environment, EnvError> {
+    pub fn load(self) -> Result<Env, EnvError> {
         let args = match self.args {
             Some(args) => args,
             None => std::env::args_os()
@@ -96,7 +96,7 @@ impl EnvironmentBuilder {
     }
 }
 
-impl Default for EnvironmentBuilder {
+impl Default for EnvBuilder {
     fn default() -> Self {
         Self::new()
     }
@@ -121,7 +121,7 @@ fn load(
     args: Vec<String>,
     os_env: HashMap<String, String>,
     init_key: Option<&str>,
-) -> Result<Environment, EnvError> {
+) -> Result<Env, EnvError> {
     let cli = cli::parse(args)?;
     let base_dir = match cli.path.clone().or(default_dir) {
         Some(dir) => dir,
@@ -199,7 +199,7 @@ fn load(
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or(base_dir);
-    Ok(Environment::new(merged, name, directory))
+    Ok(Env::new(merged, name, directory))
 }
 
 fn read_file(path: &Path) -> Result<String, EnvError> {
@@ -506,7 +506,7 @@ mod test {
         key
     }
 
-    fn load_in(dir: &TempDir, args: &[&str]) -> Result<Environment, EnvError> {
+    fn load_in(dir: &TempDir, args: &[&str]) -> Result<Env, EnvError> {
         load_with_env(dir, args, &[])
     }
 
@@ -514,8 +514,8 @@ mod test {
         dir: &TempDir,
         args: &[&str],
         os_env: &[(&str, &str)],
-    ) -> Result<Environment, EnvError> {
-        EnvironmentBuilder::new()
+    ) -> Result<Env, EnvError> {
+        EnvBuilder::new()
             .path(dir.path())
             .args(args.iter().map(|item| item.to_string()))
             .os_env(
@@ -526,8 +526,8 @@ mod test {
             .load()
     }
 
-    fn load_with_init_key(dir: &TempDir, init_key: Option<&str>) -> Result<Environment, EnvError> {
-        let mut builder = EnvironmentBuilder::new()
+    fn load_with_init_key(dir: &TempDir, init_key: Option<&str>) -> Result<Env, EnvError> {
+        let mut builder = EnvBuilder::new()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env(Vec::<(String, String)>::new());
@@ -555,7 +555,7 @@ mod test {
         ))
     }
 
-    fn load_ok(dir: &TempDir, args: &[&str]) -> Result<Environment, String> {
+    fn load_ok(dir: &TempDir, args: &[&str]) -> Result<Env, String> {
         load_in(dir, args).map_err(|error| error.to_string())
     }
 
@@ -575,7 +575,7 @@ port = 8080
 url = "https://${env.name}.example.com${env.base}"
 "#,
         )?;
-        let env = EnvironmentBuilder::new()
+        let env = EnvBuilder::new()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env([("HOST", "10.0.0.5")])
@@ -687,7 +687,7 @@ greeting = "hello ${env.name}"
         ensure_eq(env.name(), Some("prod"))?;
         ensure_eq(ok(env.get_string("app.greeting"))?, "hello prod")?;
 
-        let env = EnvironmentBuilder::new()
+        let env = EnvBuilder::new()
             .path(dir.path())
             .args(["--env:name=${STAGE}"])
             .os_env([("STAGE", "staging")])
@@ -731,7 +731,7 @@ greeting = "hello ${env.name}"
         ensure_eq(env.get("env.ratio"), Some(&Value::Float(1.5)))?;
         ensure_eq(env.get("env.verbose"), Some(&Value::Boolean(true)))?;
 
-        match EnvironmentBuilder::new()
+        match EnvBuilder::new()
             .path(dir.path())
             .args(["--env:port=abc"])
             .os_env(Vec::<(String, String)>::new())
@@ -766,7 +766,7 @@ greeting = "hello ${env.name}"
         first.write("env.toml", "[env]\nname = \"one\"\n")?;
         second.write("env.toml", "[env]\nname = \"two\"\n")?;
         let argument = format!("--env:path={}", second.path().display());
-        let env = EnvironmentBuilder::new()
+        let env = EnvBuilder::new()
             .path(first.path())
             .args([argument])
             .os_env(Vec::<(String, String)>::new())

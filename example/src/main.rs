@@ -1,6 +1,6 @@
 //! Runnable example: environment configuration, tracing, and MySQL access.
 //!
-//! `quick_base_env::init(None)` installs the process-wide configuration,
+//! `quick_base_env::init()` installs the process-wide configuration,
 //! `quick_base_tracing::init()` installs the global subscriber from the optional
 //! `[tracing]` section (every field has a default, so the section may be
 //! omitted), and `quick_db_mysql::init()` validates `[mysql]` and registers the
@@ -35,7 +35,7 @@
 //! When no MySQL server is reachable (or `t_user` is missing) the database part
 //! reports the error and the example still exits successfully.
 
-use quick_base_env::{EnvError, Environment};
+use quick_base_env::{EnvError, Env};
 use quick_db::{Error, Executor, Fragment, Pool, Row, args, fields};
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `None` passes no fallback key: `[env].key`/`[env].keyFile` (or the
     // built-in default key) decrypt `@enc(...)` values. Pass `Some("key")`
     // instead to supply a fallback key; configuration keys take priority.
-    quick_base_env::init(None)?;
+    quick_base_env::init()?;
     quick_base_tracing::init()?;
 
     quick_db_mysql::init()?;
@@ -75,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn print_mysql_settings(env: &Environment) -> Result<(), EnvError> {
+fn print_mysql_settings(env: &Env) -> Result<(), EnvError> {
     println!("mysql.host    = {}", env.get_string("mysql.host")?);
     println!("mysql.port    = {}", env.get_i64("mysql.port")?);
     println!("mysql.user    = {}", env.get_string("mysql.user")?);

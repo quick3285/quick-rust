@@ -2,19 +2,19 @@
 
 Crate: `quick-db-mysql`  
 Role: MySQL driver for `quick-db`: reads `[mysql]` from `quick-base-env`, registers the `"mysql"` driver at startup, and implements `PoolBackend` / `ConnectionBackend` / `TransactionBackend` over `sqlx::MySqlPool`. `sqlx` is a private dependency and never appears in public signatures.  
-Dependencies: `quick-db`, `quick-base-env`, `sqlx` (internal: `runtime-tokio`, `mysql`, `mysql-rsa`, `tls-rustls`, `chrono`, `bigdecimal`), `chrono`, `toml`.
+Dependencies: `quick-db`, `quick-base-env`, `quick-base-module`, `sqlx` (internal: `runtime-tokio`, `mysql`, `mysql-rsa`, `tls-rustls`, `chrono`, `bigdecimal`), `chrono`, `toml`.
 
 ## Source layout
 
 | File | Responsibility |
 | --- | --- |
-| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `MySql`, `MysqlError`), value-decoding docs |
+| `src/lib.rs` | Crate entry, module declarations, re-exports (`init`, `global`, `Mysql`, `MysqlError`), value-decoding docs |
 | `src/error.rs` | `MysqlError`: `Config`, `UnknownScope`, `Connect`, `Decode`, `Register`, `TransactionClosed` |
 | `src/config.rs` | `Config` / `ScopeConfig` / `SslMode`: `[mysql]` and `[mysql.<scope>]` parsing, defaults, validation, duration parsing |
 | `src/decode.rs` | `ColumnKind`, `classify(type_name)`, `decode_row(&MySqlRow) -> OwnedRow` |
 | `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
-| `src/driver.rs` | `MySql` handle implementing `quick_db::Driver` (`name = "mysql"`, `dialect = MySql`, `connect(scope)`) |
-| `src/global.rs` | Process-wide `OnceLock<MySql>` + `init()` / `global()`, registration with `quick-db` |
+| `src/module.rs` | `Mysql` struct, `impl quick_base_module::Module for Mysql`, `init()` / `global()`, driver registration with `quick-db` |
+| `src/driver.rs` | `impl Mysql` (`new`, `dialect`) and `impl quick_db::Driver for Mysql` (`name = "mysql"`, `dialect = Dialect::MySql`, `connect(scope)`) |
 | `src/test_support.rs` | Test helpers only (`cfg(test)`): `ensure_eq`, `ok`, `block_on`, `TempDir` |
 
 ## Configuration (`[mysql]`)
@@ -50,16 +50,16 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 
 ## Driver startup and registration
 
-- `quick_db_mysql::init() -> Result<&'static MySql, MysqlError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<MySql>`, and registers it with `quick_db::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `MysqlError::Register`.
-- `quick_db_mysql::global() -> &'static MySql`: returns the installed handle; panics with a hint when `init()` was not called (R-030 pattern).
-- `quick_db::Pool::connect()` (when `"mysql"` is the default driver) / `Pool::connect_driver("mysql")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("mysql", Some(scope))` → `MySql::connect(scope)` → resolve scope → `MySqlPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
+- `quick_db_mysql::init() -> Result<&'static Mysql, ModuleInitError<MysqlError>>`: requires `quick_base_env::init()` first; `Mysql` implements `quick_base_module::Module` (`NAME = "mysql"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"mysql"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"mysql"` by another crate returns `MysqlError::Register`.
+- `quick_db_mysql::global() -> &'static Mysql`: returns the registered handle via `Module::global`; panics when `init()` was not called (R-030 pattern).
+- `quick_db::Pool::connect()` (when `"mysql"` is the default driver) / `Pool::connect_driver("mysql")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("mysql", Some(scope))` → `Mysql::connect(scope)` → resolve scope → `MySqlPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 
 ## Execution
 
 - `Fragment` is compiled with `Dialect::MySql` (`?` placeholders for `{}` / `{0}` / `{name}`; `@{...}` raw SQL text is spliced) and bound values are encoded into `MySqlArguments` immediately: `Null` → `Option::<&str>::None`, `Bool` → `bool`, `Int` → `i64`, `Uint` → `u64`, `Float` → `f64`, `Text` → `&str`, `Bytes` → `&[u8]`. Compile failures surface as `quick_db::Error::Compile`; `sqlx` execution failures as `quick_db::Error::Database(DatabaseError::Backend { .. })`. Queries are executed as prepared statements via `sqlx::query(AssertSqlSafe(sql))` (`Query<'static, ...>` owns its SQL and arguments).
 - `execute` returns `ExecuteResult { affected_rows: result.rows_affected(), last_insert_id: result.last_insert_id() != 0 then Some(..) else None }`.
 - `query_raw` maps every `MySqlRow` through `decode_row`; `query_one_raw` / `query` / `query_one` come from the `Executor` default implementations in `quick-db`.
-- `PoolBackend::execute` / `query_raw` run on `&MySqlPool`; `acquire` returns a `SqlxConnection` holding `PoolConnection<MySql>`; `begin_transaction` returns a `SqlxTransaction<'c>` wrapping `sqlx::Transaction<'c, MySql>` in an `Option`.
+- `PoolBackend::execute` / `query_raw` run on `&MySqlPool`; `acquire` returns a `SqlxConnection` holding `PoolConnection<sqlx::MySql>`; `begin_transaction` returns a `SqlxTransaction<'c>` wrapping `sqlx::Transaction<'c, sqlx::MySql>` in an `Option`.
 - `TransactionBackend::commit` / `rollback` take the `sqlx::Transaction` out of the `Option` and consume it; an unfinished transaction is dropped with `Some(...)` so `sqlx::Transaction`'s drop hook rolls it back.
 
 ## Value decoding
@@ -88,9 +88,9 @@ Time zones: the session `time_zone` is fixed to UTC — `sqlx`'s `MySqlConnectOp
 
 | Item | Purpose |
 | --- | --- |
-| `init() -> Result<&'static MySql, MysqlError>` | Parse `[mysql]`, install handle, register `"mysql"` driver |
-| `global() -> &'static MySql` | Installed handle; panics before `init()` |
-| `MySql` | Driver handle; implements `quick_db::Driver`; `dialect() -> Dialect` |
+| `init() -> Result<&'static Mysql, ModuleInitError<MysqlError>>` | Parse `[mysql]`, register handle in module registry, register `"mysql"` driver |
+| `global() -> &'static Mysql` | Registered handle; panics before `init()` |
+| `Mysql` | Driver handle; implements `quick_base_module::Module` and `quick_db::Driver`; `dialect() -> Dialect` |
 | `MysqlError` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
 
 ## Tests

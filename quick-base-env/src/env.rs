@@ -5,18 +5,10 @@ use std::path::{Path, PathBuf};
 use toml::Value;
 
 use crate::error::EnvError;
-use crate::loader::EnvironmentBuilder;
+use crate::loader::EnvBuilder;
+use crate::module::Env;
 
-/// Loaded environment configuration: merged TOML tables with `@enc(...)`
-/// values decrypted and placeholders resolved.
-#[derive(Debug, Clone)]
-pub struct Environment {
-    config: toml::Table,
-    name: Option<String>,
-    directory: PathBuf,
-}
-
-impl Environment {
+impl Env {
     pub(crate) fn new(config: toml::Table, name: Option<String>, directory: PathBuf) -> Self {
         Self {
             config,
@@ -27,15 +19,15 @@ impl Environment {
 
     /// Loads `env.toml` from the executable directory, scanning process arguments for `--env:` options.
     /// `@enc(...)` values are decrypted automatically with the key configured in `[env]`
-    /// (or the built-in default key). Use [`Environment::builder`] with `.key(...)` to
+    /// (or the built-in default key). Use [`Env::builder`] with `.key(...)` to
     /// supply a fallback key; configuration keys take priority.
     pub fn load() -> Result<Self, EnvError> {
-        EnvironmentBuilder::new().load()
+        EnvBuilder::new().load()
     }
 
     /// Starts a builder for explicit configuration sources.
-    pub fn builder() -> EnvironmentBuilder {
-        EnvironmentBuilder::new()
+    pub fn builder() -> EnvBuilder {
+        EnvBuilder::new()
     }
 
     /// Directory containing the main `env.toml`, after `--env:path` resolution.
@@ -43,7 +35,7 @@ impl Environment {
         &self.directory
     }
 
-    /// Environment name from `[env].name`, when it is a string.
+    /// Env name from `[env].name`, when it is a string.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
@@ -130,7 +122,7 @@ mod test {
     use super::*;
     use crate::test_support::{ensure_eq, ok};
 
-    fn sample() -> Result<Environment, String> {
+    fn sample() -> Result<Env, String> {
         let config: toml::Table = toml::from_str(
             r#"
 [env]
@@ -147,7 +139,7 @@ flag_text = "false"
 "#,
         )
         .map_err(|error| error.to_string())?;
-        Ok(Environment::new(
+        Ok(Env::new(
             config,
             Some("dev".to_string()),
             PathBuf::from("."),

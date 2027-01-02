@@ -43,7 +43,7 @@ struct News {
 }
 
 async fn list_news() -> Result<Vec<News>, Box<dyn std::error::Error>> {
-    quick_base_env::init(None)?;
+    quick_base_env::init()?;
     quick_db_mysql::init()?;
 
     let mut pool = Pool::connect().await?; // default driver = the first registered driver ("mysql" here)
@@ -68,8 +68,8 @@ async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
 }
 ```
 
-- Call `quick_base_env::init(None)` before `quick_db_mysql::init()`; `init()` validates `[mysql]`, installs the driver handle, and registers it with `quick-db`. Calling it again returns the same handle.
-- `quick_db_mysql::global()` returns the installed handle and panics if `init()` was not called.
+- Call `quick_base_env::init()` before `quick_db_mysql::init()`; `init()` validates `[mysql]` and registers the driver handle in the `quick-base-module` registry and with `quick-db` under the name `"mysql"`. Calling it again returns the same handle.
+- `quick_db_mysql::global()` returns the registered handle and panics if `init()` was not called. `Mysql` implements `quick_base_module::Module` with module name `mysql`. Both `quick_db_mysql::init()` / `global()` and `<Mysql as Module>::init()` / `global()` are supported and equivalent.
 - Scopes: `scope = None` selects `[mysql]` through `Pool::connect()` (or `Pool::connect_driver("mysql")` when other drivers may be registered first); `Some(scope)` selects `[mysql.<scope>]` merged over `[mysql]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("mysql", Some("analytics"))`. Unknown scopes fail with `MysqlError::UnknownScope` before any connection is attempted.
 - `quick-db-mysql` uses `sqlx` with `runtime-tokio`, `tls-rustls`, `mysql-rsa` (caching_sha2_password over non-TLS), `chrono`, and `bigdecimal`.
 

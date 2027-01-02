@@ -1,44 +1,74 @@
-//! Process-wide PostgreSQL driver initialization and access.
+//! The [`Postgres`] module: module type, `Module` implementation, and crate-level
+//! process-wide entry points.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
+use quick_base_module::{Module, ModuleInitError, get_optional, register};
 use quick_db::{Driver, register_driver, registered_driver};
 
 use crate::config::Config;
-use crate::driver::Postgres;
 use crate::error::PostgresError;
 
-static GLOBAL: OnceLock<Postgres> = OnceLock::new();
 static INIT_LOCK: Mutex<()> = Mutex::new(());
+
+/// PostgreSQL driver handle returned by [`init`](crate::init) and
+/// [`global`](crate::global).
+///
+/// It owns the parsed `[postgres]` configuration and implements
+/// [`quick_db::Driver`], so `quick_db::Pool::connect()` (default
+/// driver, scope `None`), `Pool::connect_driver("postgres")`, or
+/// `Pool::connect_with_scope(Some(scope))` /
+/// `Pool::connect_driver_with_scope("postgres", Some(scope))` opens a pool
+/// using the resolved scope from that configuration.
+#[derive(Debug)]
+pub struct Postgres {
+    pub(crate) config: Config,
+}
+
+impl Module for Postgres {
+    const NAME: &'static str = "postgres";
+    type Error = PostgresError;
+
+    fn bootstrap() -> Result<Self, Self::Error> {
+        let environment = quick_base_env::global();
+        let config = Config::from_env(environment)?;
+        Ok(Self::new(config))
+    }
+
+    fn init() -> Result<&'static Self, ModuleInitError<Self::Error>> {
+        let _guard = INIT_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(handle) = get_optional::<Self>(Self::NAME) {
+            ensure_registered(handle).map_err(ModuleInitError::Module)?;
+            return Ok(handle);
+        }
+        let handle = register(
+            Self::NAME,
+            Self::bootstrap().map_err(ModuleInitError::Module)?,
+        )
+        .map_err(ModuleInitError::Registry)?;
+        ensure_registered(handle).map_err(ModuleInitError::Module)?;
+        Ok(handle)
+    }
+}
 
 /// Parses `[postgres]` from the process-wide environment and registers the driver.
 ///
-/// Call `quick_base_env::init(None)` before calling this function. The first call
-/// validates the `[postgres]` configuration, installs the driver handle, and
+/// Call `quick_base_env::init()` before calling this function. The first call
+/// validates the `[postgres]` configuration, registers the driver handle, and
 /// registers it with `quick-db` under the name `"postgres"`; later calls
-/// return the installed handle without parsing or registering again.
-pub fn init() -> Result<&'static Postgres, PostgresError> {
-    let _guard = INIT_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(handle) = GLOBAL.get() {
-        ensure_registered(handle)?;
-        return Ok(handle);
-    }
-    let environment = quick_base_env::global();
-    let config = Config::from_env(environment)?;
-    let handle = GLOBAL.get_or_init(|| Postgres::new(config));
-    ensure_registered(handle)?;
-    Ok(handle)
+/// return the registered handle without parsing or registering again.
+/// Equivalent to `<Postgres as Module>::init()`.
+pub fn init() -> Result<&'static Postgres, ModuleInitError<PostgresError>> {
+    <Postgres as Module>::init()
 }
 
-/// Returns the process-wide PostgreSQL driver handle installed by [`init`].
+/// Returns the process-wide PostgreSQL driver handle registered by [`init`].
 ///
 /// Panics when [`init`] has not been called.
 pub fn global() -> &'static Postgres {
-    GLOBAL.get().expect(
-        "quick-db-postgres: call quick_db_postgres::init() before quick_db_postgres::global()",
-    )
+    <Postgres as Module>::global()
 }
 
 fn ensure_registered(handle: &'static Postgres) -> Result<(), PostgresError> {
@@ -67,7 +97,7 @@ fn ensure_registered(handle: &'static Postgres) -> Result<(), PostgresError> {
 mod test {
     use super::*;
     use crate::test_support::{TempDir, block_on, ensure_eq};
-    use quick_base_env::Environment;
+    use quick_base_env::Env;
     use quick_db::{DatabaseError, Dialect, Pool};
 
     #[test]
@@ -92,7 +122,7 @@ password = "secret"
 database = "news"
 "#,
         )?;
-        let environment = Environment::builder()
+        let environment = Env::builder()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env(Vec::<(String, String)>::new())

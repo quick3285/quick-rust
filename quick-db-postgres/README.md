@@ -43,7 +43,7 @@ struct User {
 }
 
 async fn list_users() -> Result<Vec<User>, Box<dyn std::error::Error>> {
-    quick_base_env::init(None)?;
+    quick_base_env::init()?;
     quick_db_postgres::init()?;
 
     // `Pool::connect()` uses the default driver (the first registered one);
@@ -81,8 +81,8 @@ async fn write(pool: &Pool) -> Result<(), quick_db::Error> {
 }
 ```
 
-- Call `quick_base_env::init(None)` before `quick_db_postgres::init()`; `init()` validates `[postgres]`, installs the driver handle, and registers it with `quick-db` under the name `"postgres"`. Calling it again returns the same handle.
-- `quick_db_postgres::global()` returns the installed handle and panics if `init()` was not called.
+- Call `quick_base_env::init()` before `quick_db_postgres::init()`; `init()` validates `[postgres]` and registers the driver handle in the `quick-base-module` registry and with `quick-db` under the name `"postgres"`. Calling it again returns the same handle.
+- `quick_db_postgres::global()` returns the registered handle and panics if `init()` was not called. `Postgres` implements `quick_base_module::Module` with module name `postgres`. Both `quick_db_postgres::init()` / `global()` and `<Postgres as Module>::init()` / `global()` are supported and equivalent.
 - Scopes: `scope = None` selects `[postgres]` through `Pool::connect()` (or `Pool::connect_driver("postgres")` when other drivers may be registered first); `Some(scope)` selects `[postgres.<scope>]` merged over `[postgres]` through `Pool::connect_with_scope(Some("analytics"))` or `Pool::connect_driver_with_scope("postgres", Some("analytics"))`. Unknown scopes fail with `PostgresError::UnknownScope` before any connection is attempted.
 - `quick-db-postgres` uses `sqlx` with `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, and `uuid`.
 

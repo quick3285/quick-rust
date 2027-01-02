@@ -2,7 +2,7 @@
 
 Crate: `quick-db-postgres`  
 Role: PostgreSQL driver for `quick-db`: reads `[postgres]` from `quick-base-env`, registers the `"postgres"` driver at startup, and implements `PoolBackend` / `ConnectionBackend` / `TransactionBackend` over `sqlx::PgPool`. `sqlx` is a private dependency and never appears in public signatures.  
-Dependencies: `quick-db`, `quick-base-env`, `sqlx` (internal: `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, `uuid`), `chrono`, `toml`.
+Dependencies: `quick-db`, `quick-base-env`, `quick-base-module`, `sqlx` (internal: `runtime-tokio`, `postgres`, `tls-rustls`, `chrono`, `bigdecimal`, `json`, `uuid`), `chrono`, `toml`.
 
 ## Source layout
 
@@ -13,8 +13,8 @@ Dependencies: `quick-db`, `quick-base-env`, `sqlx` (internal: `runtime-tokio`, `
 | `src/config.rs` | `Config` / `ScopeConfig` / `SslMode`: `[postgres]` and `[postgres.<scope>]` parsing, defaults, validation, duration parsing |
 | `src/decode.rs` | `ColumnKind`, `classify(type_name)`, `decode_row(&PgRow) -> OwnedRow` |
 | `src/backend.rs` | `SqlxPool`, `SqlxConnection`, `SqlxTransaction<'c>` implementing the `quick-db` backend traits; query binding, execute/fetch helpers, `connect_options()` / `connect_pool()` |
-| `src/driver.rs` | `Postgres` handle implementing `quick_db::Driver` (`name = "postgres"`, `dialect = Postgres`, `connect(scope)`) |
-| `src/global.rs` | Process-wide `OnceLock<Postgres>` + `init()` / `global()`, registration with `quick-db` |
+| `src/module.rs` | `Postgres` struct, `impl quick_base_module::Module for Postgres`, `init()` / `global()`, driver registration with `quick-db` |
+| `src/driver.rs` | `impl Postgres` (`new`, `dialect`) and `impl quick_db::Driver for Postgres` (`name = "postgres"`, `dialect = Dialect::Postgres`, `connect(scope)`) |
 | `src/test_support.rs` | Test helpers only (`cfg(test)`): `ensure_eq`, `ok`, `block_on`, `TempDir` |
 
 ## Configuration (`[postgres]`)
@@ -53,8 +53,8 @@ Duration strings accept `ms`, `s`, `m`, `h` suffixes (`"500ms"`, `"30s"`, `"5m"`
 
 ## Driver startup and registration
 
-- `quick_db_postgres::init() -> Result<&'static Postgres, PostgresError>`: requires `quick_base_env::init(None)` first; parses and validates `Config::from_env(quick_base_env::global())`, installs the handle in a `OnceLock<Postgres>`, and registers it with `quick_db::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
-- `quick_db_postgres::global() -> &'static Postgres`: returns the installed handle; panics with a hint when `init()` was not called (R-030 pattern).
+- `quick_db_postgres::init() -> Result<&'static Postgres, ModuleInitError<PostgresError>>`: requires `quick_base_env::init()` first; `Postgres` implements `quick_base_module::Module` (`NAME = "postgres"`, `bootstrap()` parses and validates `Config::from_env(quick_base_env::global())`), and `init()` registers the handle in the module registry and with `quick_db::register_driver` under `"postgres"`. Idempotent: repeated calls return the same handle and verify the driver registry entry points at it. A conflicting registration of `"postgres"` by another crate returns `PostgresError::Register`.
+- `quick_db_postgres::global() -> &'static Postgres`: returns the registered handle via `Module::global`; panics when `init()` was not called (R-030 pattern).
 - `quick_db::Pool::connect()` (when `"postgres"` is the default driver) / `Pool::connect_driver("postgres")` / `Pool::connect_with_scope(Some(scope))` / `Pool::connect_driver_with_scope("postgres", Some(scope))` → `Postgres::connect(scope)` → resolve scope → `PgPoolOptions::{max_connections, min_connections, acquire_timeout, idle_timeout, max_lifetime}` + `connect_with(connect_options())` → `SqlxPool`.
 
 ## Execution
@@ -96,9 +96,9 @@ Time zones: every pooled connection sets the session `TimeZone` to UTC through t
 
 | Item | Purpose |
 | --- | --- |
-| `init() -> Result<&'static Postgres, PostgresError>` | Parse `[postgres]`, install handle, register `"postgres"` driver |
-| `global() -> &'static Postgres` | Installed handle; panics before `init()` |
-| `Postgres` | Driver handle; implements `quick_db::Driver`; `dialect() -> Dialect` |
+| `init() -> Result<&'static Postgres, ModuleInitError<PostgresError>>` | Parse `[postgres]`, register handle in module registry, register `"postgres"` driver |
+| `global() -> &'static Postgres` | Registered handle; panics before `init()` |
+| `Postgres` | Driver handle; implements `quick_base_module::Module` and `quick_db::Driver`; `dialect() -> Dialect` |
 | `PostgresError` | `Config { key, message }`, `UnknownScope { scope }`, `Connect { scope: Option<String>, message }`, `Decode { column, message }`, `Register { message }`, `TransactionClosed` |
 
 ## Tests

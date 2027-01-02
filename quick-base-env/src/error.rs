@@ -95,8 +95,6 @@ pub enum EnvError {
         /// Underlying failure message.
         message: String,
     },
-    /// The process-wide configuration has already been installed.
-    GlobalAlreadyInitialized,
 }
 
 impl fmt::Display for EnvError {
@@ -155,9 +153,6 @@ impl fmt::Display for EnvError {
             }
             Self::DecryptionFailed { key, message } => {
                 write!(formatter, "failed to decrypt {key}: {message}")
-            }
-            Self::GlobalAlreadyInitialized => {
-                formatter.write_str("environment configuration is already initialized globally")
             }
         }
     }

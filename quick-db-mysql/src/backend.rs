@@ -271,7 +271,7 @@ impl TransactionBackend for SqlxTransaction<'_> {
 
 #[cfg(test)]
 mod test {
-    use quick_base_env::Environment;
+    use quick_base_env::Env;
 
     use super::*;
     use crate::config::Config;
@@ -280,7 +280,7 @@ mod test {
     fn scope(contents: &str) -> Result<ScopeConfig, String> {
         let dir = TempDir::new()?;
         dir.write("env.toml", contents)?;
-        let env = Environment::builder()
+        let env = Env::builder()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env(Vec::<(String, String)>::new())

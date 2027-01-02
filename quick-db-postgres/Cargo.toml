@@ -7,6 +7,7 @@ edition.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 quick-db = { path = "../quick-db", version = "0.1.0" }
 quick-base-env = { path = "../quick-base-env", version = "0.1.0" }
+quick-base-module = { path = "../quick-base-module", version = "0.1.0" }
 sqlx = { version = "0.9", default-features = false, features = [
   "bigdecimal",
   "chrono",

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use quick_base_env::Environment;
+use quick_base_env::Env;
 use toml::Value;
 
 use crate::error::{PostgresError, config_error};
@@ -137,7 +137,7 @@ pub(crate) struct Config {
 
 impl Config {
     /// Reads `[postgres]` and its `[postgres.<scope>]` sub-tables; every field has a default.
-    pub(crate) fn from_env(env: &Environment) -> Result<Self, PostgresError> {
+    pub(crate) fn from_env(env: &Env) -> Result<Self, PostgresError> {
         ensure_table(env, PREFIX)?;
 
         let mut default = ScopeConfig::defaults();
@@ -174,7 +174,7 @@ impl Config {
     }
 }
 
-fn ensure_table(env: &Environment, key: &str) -> Result<(), PostgresError> {
+fn ensure_table(env: &Env, key: &str) -> Result<(), PostgresError> {
     match env.get(key) {
         Some(Value::Table(_)) | None => Ok(()),
         Some(_) => Err(config_error(key, "expected table")),
@@ -204,11 +204,7 @@ fn check_scope_name(name: &str) -> Result<(), PostgresError> {
     Ok(())
 }
 
-fn apply_overrides(
-    env: &Environment,
-    prefix: &str,
-    scope: &mut ScopeConfig,
-) -> Result<(), PostgresError> {
+fn apply_overrides(env: &Env, prefix: &str, scope: &mut ScopeConfig) -> Result<(), PostgresError> {
     scope.host = string_field(env, prefix, "host", &scope.host)?;
     let port_key = field_key(prefix, "port");
     let port = integer_field(env, prefix, "port", i64::from(scope.port))?;
@@ -324,7 +320,7 @@ fn map_env_error(key: &str, error: quick_base_env::EnvError) -> PostgresError {
 }
 
 fn string_field(
-    env: &Environment,
+    env: &Env,
     prefix: &str,
     field: &str,
     current: &str,
@@ -339,7 +335,7 @@ fn string_field(
 }
 
 fn optional_string_field(
-    env: &Environment,
+    env: &Env,
     prefix: &str,
     field: &str,
 ) -> Result<Option<String>, PostgresError> {
@@ -356,12 +352,7 @@ fn optional_string_field(
     Ok(Some(text.to_string()))
 }
 
-fn integer_field(
-    env: &Environment,
-    prefix: &str,
-    field: &str,
-    current: i64,
-) -> Result<i64, PostgresError> {
+fn integer_field(env: &Env, prefix: &str, field: &str, current: i64) -> Result<i64, PostgresError> {
     let key = field_key(prefix, field);
     if env.get(&key).is_none() {
         return Ok(current);
@@ -411,10 +402,10 @@ mod test {
     use super::*;
     use crate::test_support::{TempDir, ensure_eq, ok};
 
-    fn load(contents: &str) -> Result<Environment, String> {
+    fn load(contents: &str) -> Result<Env, String> {
         let dir = TempDir::new()?;
         dir.write("env.toml", contents)?;
-        Environment::builder()
+        Env::builder()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env(Vec::<(String, String)>::new())

@@ -1,51 +1,81 @@
-//! Process-wide MySQL driver initialization and access.
+//! The [`Mysql`] module: module type, `Module` implementation, and crate-level
+//! process-wide entry points.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
+use quick_base_module::{Module, ModuleInitError, get_optional, register};
 use quick_db::{Driver, register_driver, registered_driver};
 
 use crate::config::Config;
-use crate::driver::MySql;
 use crate::error::MysqlError;
 
-static GLOBAL: OnceLock<MySql> = OnceLock::new();
 static INIT_LOCK: Mutex<()> = Mutex::new(());
+
+/// MySQL driver handle returned by [`init`](crate::init) and
+/// [`global`](crate::global).
+///
+/// It owns the parsed `[mysql]` configuration and implements
+/// [`quick_db::Driver`], so `quick_db::Pool::connect()` (default
+/// driver, scope `None`), `Pool::connect_driver("mysql")`, or
+/// `Pool::connect_with_scope(Some(scope))` /
+/// `Pool::connect_driver_with_scope("mysql", Some(scope))` opens a pool using
+/// the resolved scope from that configuration.
+#[derive(Debug)]
+pub struct Mysql {
+    pub(crate) config: Config,
+}
+
+impl Module for Mysql {
+    const NAME: &'static str = "mysql";
+    type Error = MysqlError;
+
+    fn bootstrap() -> Result<Self, Self::Error> {
+        let environment = quick_base_env::global();
+        let config = Config::from_env(environment)?;
+        Ok(Self::new(config))
+    }
+
+    fn init() -> Result<&'static Self, ModuleInitError<Self::Error>> {
+        let _guard = INIT_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(handle) = get_optional::<Self>(Self::NAME) {
+            ensure_registered(handle).map_err(ModuleInitError::Module)?;
+            return Ok(handle);
+        }
+        let handle = register(
+            Self::NAME,
+            Self::bootstrap().map_err(ModuleInitError::Module)?,
+        )
+        .map_err(ModuleInitError::Registry)?;
+        ensure_registered(handle).map_err(ModuleInitError::Module)?;
+        Ok(handle)
+    }
+}
 
 /// Parses `[mysql]` from the process-wide environment and registers the driver.
 ///
-/// Call `quick_base_env::init(None)` before calling this function. The first call
-/// validates the `[mysql]` configuration, installs the driver handle, and
+/// Call `quick_base_env::init()` before calling this function. The first call
+/// validates the `[mysql]` configuration, registers the driver handle, and
 /// registers it with `quick-db` under the name `"mysql"`; later calls
-/// return the installed handle without parsing or registering again.
-pub fn init() -> Result<&'static MySql, MysqlError> {
-    let _guard = INIT_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(handle) = GLOBAL.get() {
-        ensure_registered(handle)?;
-        return Ok(handle);
-    }
-    let environment = quick_base_env::global();
-    let config = Config::from_env(environment)?;
-    let handle = GLOBAL.get_or_init(|| MySql::new(config));
-    ensure_registered(handle)?;
-    Ok(handle)
+/// return the registered handle without parsing or registering again.
+/// Equivalent to `<Mysql as Module>::init()`.
+pub fn init() -> Result<&'static Mysql, ModuleInitError<MysqlError>> {
+    <Mysql as Module>::init()
 }
 
-/// Returns the process-wide MySQL driver handle installed by [`init`].
+/// Returns the process-wide MySQL driver handle registered by [`init`].
 ///
 /// Panics when [`init`] has not been called.
-pub fn global() -> &'static MySql {
-    GLOBAL
-        .get()
-        .expect("quick-db-mysql: call quick_db_mysql::init() before quick_db_mysql::global()")
+pub fn global() -> &'static Mysql {
+    <Mysql as Module>::global()
 }
 
-fn ensure_registered(handle: &'static MySql) -> Result<(), MysqlError> {
+fn ensure_registered(handle: &'static Mysql) -> Result<(), MysqlError> {
     match registered_driver(handle.name()) {
         Some(existing) => {
             let existing_ptr = existing as *const dyn Driver as *const ();
-            let handle_ptr = handle as *const MySql as *const ();
+            let handle_ptr = handle as *const Mysql as *const ();
             if std::ptr::eq(existing_ptr, handle_ptr) {
                 Ok(())
             } else {
@@ -67,7 +97,7 @@ fn ensure_registered(handle: &'static MySql) -> Result<(), MysqlError> {
 mod test {
     use super::*;
     use crate::test_support::{TempDir, block_on, ensure_eq};
-    use quick_base_env::Environment;
+    use quick_base_env::Env;
     use quick_db::{DatabaseError, Dialect, Pool};
 
     #[test]
@@ -92,7 +122,7 @@ password = "secret"
 database = "news"
 "#,
         )?;
-        let environment = Environment::builder()
+        let environment = Env::builder()
             .path(dir.path())
             .args(Vec::<String>::new())
             .os_env(Vec::<(String, String)>::new())

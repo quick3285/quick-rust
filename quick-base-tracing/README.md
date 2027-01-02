@@ -20,14 +20,14 @@ tracing = "0.1"
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    quick_base_env::init(None)?;
+    quick_base_env::init()?;
     quick_base_tracing::init()?;
     tracing::info!("server started");
     Ok(())
 }
 ```
 
-`quick_base_env::init(None)` must run before `quick_base_tracing::init()` because `[tracing]` is read through `quick_base_env::global()`.
+`quick_base_env::init()` must run before `quick_base_tracing::init()` because `[tracing]` is read through `quick_base_env::global()`.
 
 ## Configuration
 
@@ -85,6 +85,6 @@ The active file is `{dir}/{prefix}.{suffix}` (for example `logs/app.log`). Rotat
 
 ## API
 
-`quick_base_tracing::init()` loads configuration, installs the global subscriber, and returns `Result<&'static Tracing, TracingError>`; later calls return the same handle. `quick_base_tracing::global()` returns `&'static Tracing` directly and panics with a hint when `init()` was not called (see R-030).
+`Tracing` implements `quick_base_module::Module` (`NAME = "tracing"`, `Error = TracingError`; `bootstrap` reads `[tracing]` and installs the global subscriber). `quick_base_tracing::init()` initializes and registers it, returning `Result<&'static Tracing, ModuleInitError<TracingError>>`; later calls return the same handle without installing another subscriber. `quick_base_tracing::global()` returns `&'static Tracing` directly and panics when `init()` was not called (see R-030). Both `quick_base_tracing::init()` / `global()` and `<Tracing as Module>::init()` / `global()` are supported and equivalent.
 
 Full configuration model and API tables: [index.md](index.md)

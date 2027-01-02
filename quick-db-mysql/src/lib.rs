@@ -6,7 +6,7 @@
 //!
 //! ```no_run
 //! async fn run() -> Result<(), Box<dyn std::error::Error>> {
-//!     quick_base_env::init(None)?;
+//!     quick_base_env::init()?;
 //!     quick_db_mysql::init()?;
 //!
 //!     let pool = quick_db::Pool::connect().await?;
@@ -45,11 +45,10 @@ mod config;
 mod decode;
 mod driver;
 mod error;
-mod global;
+mod module;
 
 #[cfg(test)]
 mod test_support;
 
-pub use driver::MySql;
 pub use error::MysqlError;
-pub use global::{global, init};
+pub use module::{Mysql, global, init};

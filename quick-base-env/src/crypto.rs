@@ -12,8 +12,8 @@
 //!
 //! Schemes are `aes-gcm`, `aes-cbc`, and `rsa` (RSA-OAEP with SHA-256). The
 //! default key priority (highest first) is: per-field key, `[env].keyFile`,
-//! `[env].key`, the key passed to initialization (`init(key)` /
-//! `EnvironmentBuilder::key`), and the built-in default short key.
+//! `[env].key`, the fallback key passed to initialization (`init_with_key` /
+//! `EnvBuilder::key`), and the built-in default short key.
 //!
 //! AES keys accept three forms: a 32-byte key as 64 hex characters or Base64
 //! text, 32 raw bytes from a key file, or a short key text of at most 32

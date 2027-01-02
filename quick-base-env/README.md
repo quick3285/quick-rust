@@ -1,12 +1,12 @@
 # quick-base-env
 
-Environment configuration loader for server-side binaries. Configuration is written in TOML, merged from a main `env.toml` and any files it imports, resolved from `${...}` placeholders that read configuration variables and process environment variables, and decrypted where values are written as `@enc(...)`. Command-line options can inject or override `[env]` variables.
+Env configuration loader for server-side binaries. Configuration is written in TOML, merged from a main `env.toml` and any files it imports, resolved from `${...}` placeholders that read configuration variables and process environment variables, and decrypted where values are written as `@enc(...)`. Command-line options can inject or override `[env]` variables.
 
 Copy-ready template: [`env.template.toml`](env.template.toml) — every `[env]` feature with commented example values; copy it to your application as `env.toml` and edit.
 
 ## How it works
 
-By default `Environment::load()` reads `env.toml` from the directory of the current executable and scans process arguments for `--env:<key>=<value>`. `--env:path=<dir>` selects another directory containing `env.toml`.
+By default `Env::load()` reads `env.toml` from the directory of the current executable and scans process arguments for `--env:<key>=<value>`. `--env:path=<dir>` selects another directory containing `env.toml`.
 
 ```toml
 # env.toml
@@ -83,11 +83,11 @@ dsn = "mysql://app:${env.password}@db.local/app"
 
 Key rules:
 
-- Default key resolution (highest first): `[env].keyFile` → `[env].key` → the fallback key passed at initialization (`init(Some(key))` or `EnvironmentBuilder::key(key)`; `None` means no fallback) → built-in short key `quickkey1234567` (padded with spaces to 32 bytes). Configuration keys always take precedence over the init key. The `key` part of `@enc(ciphertext, type:key)` overrides all of them for that value.
+- Default key resolution (highest first): `[env].keyFile` → `[env].key` → the fallback key passed at initialization (`init_with_key(key)` or `EnvBuilder::key(key)`; no fallback by default) → built-in short key `quickkey1234567` (padded with spaces to 32 bytes). Configuration keys always take precedence over the init key. The `key` part of `@enc(ciphertext, type:key)` overrides all of them for that value.
 - `[env].key` is inline key material; `[env].keyFile` is a path relative to the configuration directory (or absolute). Both are reserved fields and are never decrypted.
 - AES key formats: a full 32-byte key as 64 hex characters, Base64 text, or 32 raw bytes in a key file; or a short key text of at most 32 bytes. **A 32-byte key is recommended** for real secrets; the full 32-byte form is kept compatible with standard AES-256 keys, while short keys are a convenience mainly useful for obfuscation. A short key is trimmed of surrounding whitespace and padded at the end with ASCII spaces (`0x20`) to 32 bytes, e.g. `"abc"` becomes `abc` + 29 spaces. Both `aes-gcm` and `aes-cbc` use the same 32-byte padding rule (a different type needs no different key format). Keys longer than 32 bytes are rejected.
 - `rsa` always requires an RSA private key in PEM (PKCS#8 or PKCS#1); short keys cannot be padded into an RSA key.
-- The built-in default key (`quickkey1234567` padded with spaces) is public and shipped in source: it provides only obfuscation. Configure `keyFile` or `key`, or pass a fallback key to `init(Some(key))`, for production secrets.
+- The built-in default key (`quickkey1234567` padded with spaces) is public and shipped in source: it provides only obfuscation. Configure `keyFile` or `key`, or pass a fallback key to `init_with_key(key)`, for production secrets.
 
 Decryption rules:
 
@@ -106,26 +106,26 @@ quick-base-env = { path = "quick-base-env" }
 
 ### Global access
 
-Install the configuration once at the start of `main` with `init(None)` (or `init(Some(key))` to pass a fallback decryption key), then read it anywhere through `global()`, which returns `&'static Environment` directly:
+Install the configuration once at the start of `main` with `init()` (or `init_with_key(key)` / `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))` to pass a fallback decryption key), then read it anywhere through `global()`, which returns `&'static Env` directly:
 
 ```rust
 fn main() -> Result<(), quick_base_env::EnvError> {
-    quick_base_env::init(None)?; // load env.toml and install the global configuration
+    quick_base_env::init()?; // load env.toml and register the process-wide configuration
     let env = quick_base_env::global();
     println!("{}", env.get_string("server.host")?);
     Ok(())
 }
 ```
 
-`init(key)` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the installed configuration without reloading. A failed load is not cached. The `key: Option<&str>` argument is an optional fallback decryption key used only when the configuration does not set `[env].keyFile` or `[env].key` (configuration keys take priority); `None` falls back to the built-in default key. `init_with(environment)` installs an already loaded configuration and returns `EnvError::GlobalAlreadyInitialized` if the slot is already taken. Calling `global()` before any configuration is installed panics with a hint to call `quick_base_env::init(None)`; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
+`init()` loads with the default sources (executable directory, process arguments) and is idempotent: calling it again returns the registered configuration without reloading. A failed load is not registered. `Env` implements `quick_base_module::Module` (default construction) and `quick_base_module::ModuleWithOptions` with `type Options = EnvOptions`: `bootstrap_with(options)` loads the configuration, using `options.key()` as a fallback decryption key when present. `init_with_key(key)` is a semantic helper equivalent to `<Env as ModuleWithOptions>::init_with_options(EnvOptions::new().key(key))`; without a key the built-in default key is used, and configuration keys always take priority. `init_with(environment)` registers an already loaded configuration and fails with `ModuleInitError::Registry(RegistryError::AlreadyRegistered { .. })` when one is already registered. `quick_base_env::init()` / `global()` and `<Env as Module>::init()` / `global()` are both supported and equivalent, and the same value is available through `quick_base_module::get::<Env>("env")`. Calling `global()` before any configuration is registered panics; the singleton is process-wide, so tests and multi-configuration code should use explicit loading instead.
 
 ### Explicit loading
 
 ```rust
-use quick_base_env::Environment;
+use quick_base_env::Env;
 
 fn main() -> Result<(), quick_base_env::EnvError> {
-    let env = Environment::load()?;
+    let env = Env::load()?;
     let host = env.get_string("server.host")?;
     let port = env.get_i64("server.port")?;
     let level = env.get_string("log.level")?;
@@ -143,7 +143,7 @@ Run with overrides:
 For tests or custom CLI handling, inject all inputs explicitly:
 
 ```rust
-let env = quick_base_env::Environment::builder()
+let env = quick_base_env::Env::builder()
     .path("tests/fixtures")
     .args(["--env:name=prod", "--env:files=common.toml,prod.toml"])
     .os_env([("HOST", "10.0.0.5")])
@@ -153,7 +153,7 @@ let env = quick_base_env::Environment::builder()
 
 ## Errors
 
-`EnvError` covers I/O, missing files, TOML syntax, invalid `[env]`/`files`, nested `files`, invalid arguments, missing keys, type mismatches, placeholder errors (unterminated, unknown, cycle, non-scalar reference, excessive nesting), and encrypted-value errors (invalid key, invalid encrypted value, decryption failure). It implements `Display` and `std::error::Error`.
+`EnvError` covers I/O, missing files, TOML syntax, invalid `[env]`/`files`/nested `files`, invalid arguments, missing keys, type mismatches, placeholder errors (unterminated, unknown, cycle, non-scalar reference, excessive nesting), and encrypted-value errors (invalid key, invalid encrypted value, decryption failure). It implements `Display` and `std::error::Error`. The global entry points return `ModuleInitError<EnvError>`: `Module(EnvError)` for load failures and `Registry(RegistryError)` for module-registry failures such as duplicate registration.
 
 ## API
 

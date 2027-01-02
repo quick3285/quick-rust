@@ -1,23 +1,10 @@
-//! The `Postgres` driver handle registered with `quick-db`.
+//! The `Postgres` driver handle implementation (`quick_db::Driver`).
 
 use quick_db::{BoxFuture, DatabaseError, Dialect, Driver, PoolBackend};
 
 use crate::backend::{SqlxPool, connect_pool};
 use crate::config::Config;
-
-/// PostgreSQL driver handle returned by [`init`](crate::init) and
-/// [`global`](crate::global).
-///
-/// It owns the parsed `[postgres]` configuration and implements
-/// [`quick_db::Driver`], so `quick_db::Pool::connect()` (default
-/// driver, scope `None`), `Pool::connect_driver("postgres")`, or
-/// `Pool::connect_with_scope(Some(scope))` /
-/// `Pool::connect_driver_with_scope("postgres", Some(scope))` opens a pool
-/// using the resolved scope from that configuration.
-#[derive(Debug)]
-pub struct Postgres {
-    config: Config,
-}
+use crate::module::Postgres;
 
 impl Postgres {
     pub(crate) fn new(config: Config) -> Self {

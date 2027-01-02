@@ -9,7 +9,8 @@ Library crates live directly at the repository root in directories named exactly
 | Crate | Directory | Responsibility |
 | --- | --- | --- |
 | [`quick-db`](quick-db/README.md) | `quick-db/` | Driver-agnostic database API: `Fragment` with `{name}` / `{N}` / `{}` bind placeholders and `@{...}` raw placeholders compiled per dialect, `Bindings` with `args!` / `fields!`, `Value`, `Row`, serde-based struct mapping for `query`, three error domains (`CompileError` / `DatabaseError` / `MappingError` under `Error`), `Pool` / `Connection` / `Transaction` facade, and the driver registry and backend traits (`Driver`, `PoolBackend`, `ConnectionBackend`, `TransactionBackend`); `Pool::connect()` connects through the first registered driver while `Pool::connect_driver` selects a driver by name |
-| [`quick-base-env`](quick-base-env/README.md) | `quick-base-env/` | TOML environment configuration: `env.toml`, imported `files`, `${...}` placeholders, encrypted `@enc(...)` values, `--env:` command-line overrides, and a process-wide `init(key)` / `global()` accessor |
+| [`quick-base-env`](quick-base-env/README.md) | `quick-base-env/` | TOML environment configuration: `env.toml`, imported `files`, `${...}` placeholders, encrypted `@enc(...)` values, `--env:` command-line overrides, and a process-wide `Module`-based `init()` / `init_with_key(key)` / `global()` accessor (`Module` + `ModuleWithOptions` with `EnvOptions`) |
+| [`quick-base-module`](quick-base-module/README.md) | `quick-base-module/` | Process-wide module registry and initialization contract: `Module` trait (`bootstrap`, default `init` / `global`) and `ModuleWithOptions: Module` (`Options`, `bootstrap_with`, default `init_with_options`), separate module-name and value tables, lock-free reads (`get`, `get_optional`, `module_registered`) and locked writes (`register`, `register_module`); convention: each module exposes both `Type::init()`/`Type::global()` and crate-level `init()`/`global()` |
 | [`quick-base-tracing`](quick-base-tracing/README.md) | `quick-base-tracing/` | Text logging initialization from the `[tracing]` section of `quick-base-env`: console / file / both outputs, filtering, timestamp format, and time- or size-based rotation |
 | [`quick-db-mysql`](quick-db-mysql/README.md) | `quick-db-mysql/` | MySQL driver for `quick-db`: reads `[mysql]` (default scope) and named `[mysql.<scope>]` scopes, registers the `"mysql"` driver in `init()`, and implements the backend traits over `sqlx` |
 | [`quick-db-postgres`](quick-db-postgres/README.md) | `quick-db-postgres/` | PostgreSQL driver for `quick-db`: reads `[postgres]` (default scope) and named `[postgres.<scope>]` scopes, registers the `"postgres"` driver in `init()`, and implements the backend traits over `sqlx` |
@@ -46,7 +47,7 @@ output = "console"
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    quick_base_env::init(None)?;
+    quick_base_env::init()?;
     quick_base_tracing::init()?;
     let env = quick_base_env::global();
 

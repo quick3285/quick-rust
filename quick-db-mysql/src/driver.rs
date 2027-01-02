@@ -1,25 +1,12 @@
-//! The `MySql` driver handle registered with `quick-db`.
+//! The `Mysql` driver handle implementation (`quick_db::Driver`).
 
 use quick_db::{BoxFuture, DatabaseError, Dialect, Driver, PoolBackend};
 
 use crate::backend::{SqlxPool, connect_pool};
 use crate::config::Config;
+use crate::module::Mysql;
 
-/// MySQL driver handle returned by [`init`](crate::init) and
-/// [`global`](crate::global).
-///
-/// It owns the parsed `[mysql]` configuration and implements
-/// [`quick_db::Driver`], so `quick_db::Pool::connect()` (default
-/// driver, scope `None`), `Pool::connect_driver("mysql")`, or
-/// `Pool::connect_with_scope(Some(scope))` /
-/// `Pool::connect_driver_with_scope("mysql", Some(scope))` opens a pool using
-/// the resolved scope from that configuration.
-#[derive(Debug)]
-pub struct MySql {
-    config: Config,
-}
-
-impl MySql {
+impl Mysql {
     pub(crate) fn new(config: Config) -> Self {
         Self { config }
     }
@@ -30,7 +17,7 @@ impl MySql {
     }
 }
 
-impl Driver for MySql {
+impl Driver for Mysql {
     fn name(&self) -> &'static str {
         "mysql"
     }
